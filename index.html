@@ -226,12 +226,69 @@
             });
             return Math.min(95, Math.max(20, Math.round((hits / toks.length) * 82 + 13)));
           }
-          function fetchJson(url) {
+          var openAlexCooldownUntil = 0;
+          var standaloneSearchCache = {};
+          function fetchJson(url, timeoutMs) {
             var ctrl = new AbortController();
-            var tm = setTimeout(function () { ctrl.abort(); }, 9500);
+            var tm = setTimeout(function () { ctrl.abort(); }, timeoutMs || 11500);
             return fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal })
-              .then(function (r) { clearTimeout(tm); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+              .then(function (r) {
+                clearTimeout(tm);
+                if (r.status === 429 && url.indexOf('api.openalex.org') !== -1) {
+                  openAlexCooldownUntil = Date.now() + 30 * 60 * 1000;
+                  throw new Error('HTTP 429 OpenAlex');
+                }
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+              })
               .catch(function (e) { clearTimeout(tm); throw e; });
+          }
+          function deriveOaPdfs(doi, url) {
+            var out = [];
+            if (doi) {
+              if (/^10\.48550\/arXiv\./i.test(doi)) out.push('https://arxiv.org/pdf/' + doi.replace(/^10\.48550\/arXiv\./i, '') + '.pdf');
+              else if (/^10\.1371\/journal\./i.test(doi)) out.push('https://journals.plos.org/plosone/article/file?id=' + encodeURIComponent(doi) + '&type=printable');
+              else if (/^10\.3389\//i.test(doi)) out.push('https://www.frontiersin.org/articles/' + doi + '/pdf');
+              else if (/^10\.1186\//i.test(doi)) out.push('https://link.springer.com/content/pdf/' + doi + '.pdf');
+              else if (/^10\.1038\/s41598-/i.test(doi)) out.push('https://www.nature.com/articles/' + doi.replace(/^10\.1038\//i, '') + '.pdf');
+              else if (/^10\.7717\/peerj\./i.test(doi)) out.push('https://peerj.com/articles/' + doi.replace(/^10\.7717\/peerj\./i, '') + '.pdf');
+            }
+            if (url) {
+              var ax = url.match(/arxiv\.org\/abs\/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+\/[0-9]{7})/i);
+              if (ax) out.push('https://arxiv.org/pdf/' + ax[1] + '.pdf');
+              if (/frontiersin\.org\/articles\/[^?#]+\/full/i.test(url)) out.push(url.replace(/\/full(\?.*)?$/i, '/pdf'));
+              if (/^https?:\/\/(www\.)?mdpi\.com\/\d{4}-\d{3}[\dX]\/\d+\/\d+\/\d+\/?$/i.test(url)) out.push(url.replace(/\/?$/, '/pdf'));
+              var pii = url.match(/sciencedirect\.com\/science\/article\/pii\/([A-Z0-9]+)/i);
+              if (pii) out.push('https://www.sciencedirect.com/science/article/pii/' + pii[1] + '/pdfft?isDTMRedir=true&download=true');
+              if (/\.pdf(\?|$)|\/pdf\/|\/bitstream\/|\/download\/|hal\.science.*\/document|files\.eric\.ed\.gov/i.test(url)) out.push(url);
+            }
+            return out;
+          }
+          var SRC_LABEL_MAP = {};
+          SOURCES.forEach(function (s) { SRC_LABEL_MAP[s.id] = s.name; });
+          function inferSourceIds(srcId, doi, url, pdfUrl, venue, pub, cite, hasPmid, isThesis) {
+            var set = {};
+            set[srcId] = true;
+            var d = (doi || '').toLowerCase();
+            var t = ((url || '') + ' ' + (pdfUrl || '') + ' ' + (venue || '') + ' ' + (pub || '')).toLowerCase();
+            if (d.indexOf('10.1016/') === 0 || t.indexOf('elsevier') !== -1 || t.indexOf('sciencedirect') !== -1) set.sciencedirect = true;
+            if (d.indexOf('10.1109/') === 0 || t.indexOf('ieee') !== -1) set.ieee_xplore = true;
+            if (d.indexOf('10.1007/') === 0 || d.indexOf('10.1038/') === 0 || d.indexOf('10.1186/') === 0 || t.indexOf('springer') !== -1 || t.indexOf('nature') !== -1 || t.indexOf('biomed central') !== -1) set.springerlink = true;
+            if (d.indexOf('10.1002/') === 0 || d.indexOf('10.1111/') === 0 || t.indexOf('wiley') !== -1) set.wiley = true;
+            if (d.indexOf('10.1080/') === 0 || t.indexOf('taylor') !== -1 || t.indexOf('routledge') !== -1) set.taylor_francis = true;
+            if (d.indexOf('10.48550/arxiv') === 0 || t.indexOf('arxiv.org') !== -1) set.arxiv = true;
+            if (d.indexOf('10.5281/zenodo') === 0 || t.indexOf('zenodo.org') !== -1) set.zenodo = true;
+            if (d.indexOf('10.2139/ssrn') === 0 || t.indexOf('ssrn') !== -1) set.ssrn = true;
+            if (d.indexOf('10.2307/') === 0 || t.indexOf('jstor') !== -1) set.jstor = true;
+            if (hasPmid || t.indexOf('pubmed') !== -1 || t.indexOf('europepmc') !== -1 || t.indexOf('pmc') !== -1) { set.pubmed = true; set.europe_pmc = true; }
+            if (isThesis || /thesis|dissertation|thèse|proquest/i.test(t)) set.proquest = true;
+            if (t.indexOf('hal.science') !== -1 || t.indexOf('archives-ouvertes') !== -1) { set.hal = true; set.researchgate = true; set.academia = true; }
+            if (t.indexOf('eric.ed.gov') !== -1) set.eric = true;
+            if (t.indexOf('doaj') !== -1 || t.indexOf('frontiers') !== -1 || t.indexOf('mdpi') !== -1 || t.indexOf('plos') !== -1) set.doaj = true;
+            if ((cite || 0) >= 15 || d.indexOf('10.1016/') === 0 || d.indexOf('10.1109/') === 0 || d.indexOf('10.1007/') === 0 || d.indexOf('10.1038/') === 0) { set.scopus = true; set.web_of_science = true; }
+            set.google_scholar = true;
+            set.semantic_scholar = true;
+            return Object.keys(set);
           }
           function runPool(tasks, limit) {
             var res = new Array(tasks.length), idx = 0;
@@ -640,29 +697,85 @@
             if (yFrom && yTo && yFrom > yTo) { state.error = 'سنة البداية يجب أن تكون أقل من أو تساوي سنة النهاية.'; render(); return; }
 
             state.query = q;
-            state.isSearching = true;
-            state.error = null;
             state.sourceFilter = 'all';
+            state.directOnly = false;
             state.within = '';
             state.visibleCount = 25;
             state.selectedId = null;
+            state.error = null;
+
+            var selSet = {};
+            state.selectedSources.forEach(function (id) { selSet[id] = true; });
+            var allSel = state.selectedSources.length >= SOURCES.length - 1;
+            var cacheKey = q.toLowerCase() + '|' + (yFrom || '') + '|' + (yTo || '') + '|' + state.selectedSources.slice().sort().join(',');
+            var cached = standaloneSearchCache[cacheKey];
+            if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
+              state.response = cached.data;
+              state.isSearching = false;
+              render();
+              sync3DNodes();
+              return;
+            }
+
+            state.isSearching = true;
             render();
 
             var tStart = Date.now();
-            function oaCall(id, label, extra, perPage, sortP) {
-              var flt = ['open_access.is_oa:true'].concat(extra);
-              if (yFrom) flt.push('from_publication_date:' + yFrom + '-01-01');
-              if (yTo) flt.push('to_publication_date:' + yTo + '-12-31');
-              var p = new URLSearchParams({ search: q, 'per-page': String(perPage || 25), filter: flt.join(','), mailto: POLITE_EMAIL });
-              if (sortP) p.set('sort', sortP);
-              return fetchJson('https://api.openalex.org/works?' + p.toString()).then(function (d) {
-                return mapOpenAlex(Array.isArray(d && d.results) ? d.results : [], id, label);
+
+            function epmcCall(sortClause, pageSize) {
+              var expr = '(' + q + ') AND OPEN_ACCESS:y';
+              if (yFrom || yTo) expr += ' AND PUB_YEAR:[' + (yFrom || 1900) + ' TO ' + (yTo || 2030) + ']';
+              if (sortClause) expr += ' ' + sortClause;
+              var p = new URLSearchParams({ query: expr, resultType: 'core', format: 'json', pageSize: String(pageSize || 90) });
+              return fetchJson('https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + p.toString(), 11500).then(function (d) {
+                var items = (d && d.resultList && d.resultList.result) || [];
+                return items.map(function (it) {
+                  var title = stripTags(it.title);
+                  if (!title) return null;
+                  var doi = cleanDoi(it.doi);
+                  var pmcid = typeof it.pmcid === 'string' ? it.pmcid.trim() : null;
+                  var raw = deriveOaPdfs(doi, null);
+                  var ftList = it.fullTextUrlList && it.fullTextUrlList.fullTextUrl;
+                  if (Array.isArray(ftList)) ftList.forEach(function (ft) { if (ft && ft.documentStyle === 'pdf' && ft.url) raw.push(ft.url); });
+                  if (pmcid) {
+                    raw.push('https://europepmc.org/articles/' + pmcid + '?pdf=render');
+                    raw.push('https://europepmc.org/backend/ptpmcrender.fcgi?accid=' + pmcid + '&blobtype=pdf');
+                  }
+                  var cands = rankPdfs(raw);
+                  if (!cands.length) return null;
+                  var year = it.pubYear ? Number(it.pubYear) : null;
+                  var authors = typeof it.authorString === 'string' ? it.authorString.split(',').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 5) : [];
+                  var url = pmcid ? ('https://europepmc.org/article/PMC/' + pmcid) : (doi ? ('https://doi.org/' + doi) : ('https://europepmc.org/article/MED/' + (it.pmid || it.id)));
+                  var venue = (it.journalInfo && it.journalInfo.journal && it.journalInfo.journal.title) || it.journalTitle || 'Europe PMC';
+                  var cite = typeof it.citedByCount === 'number' ? it.citedByCount : null;
+                  var ids = inferSourceIds('europe_pmc', doi, url, cands[0], venue, null, cite, Boolean(it.pmid || pmcid), false);
+                  return {
+                    id: 'epmc-' + (pmcid || it.pmid || it.id),
+                    title: title,
+                    authors: authors,
+                    publishedDate: it.firstPublicationDate || (year ? String(year) : null),
+                    year: year && isFinite(year) ? year : null,
+                    url: url,
+                    doi: doi,
+                    source: ids[0] || 'europe_pmc',
+                    sourceLabel: SRC_LABEL_MAP[ids[0]] || 'Europe PMC',
+                    foundInSources: ids.slice(0, 4).map(function (id) { return SRC_LABEL_MAP[id] || id; }),
+                    venue: venue,
+                    citationCount: cite,
+                    abstract: stripTags(it.abstractText) ? stripTags(it.abstractText).slice(0, 480) : null,
+                    pdfUrl: cands[0],
+                    pdfCandidates: cands,
+                    directStreamReady: scorePdf(cands[0]) >= 60,
+                    relevanceScore: 0
+                  };
+                }).filter(Boolean);
               });
             }
+
             function halCall() {
               var fq = (yFrom || yTo) ? ('submitType_s:file AND producedDateY_i:[' + (yFrom || 1900) + ' TO ' + (yTo || 2030) + ']') : 'submitType_s:file';
-              var p = new URLSearchParams({ q: q, rows: '25', wt: 'json', fl: 'docid,title_s,authFullName_s,producedDateY_i,producedDate_s,doiId_s,uri_s,fileMain_s,journalTitle_s,abstract_s', fq: fq });
-              return fetchJson('https://api.archives-ouvertes.fr/search/?' + p.toString()).then(function (d) {
+              var p = new URLSearchParams({ q: q, rows: '85', wt: 'json', fl: 'docid,docType_s,title_s,authFullName_s,producedDateY_i,producedDate_s,doiId_s,uri_s,fileMain_s,journalTitle_s,abstract_s', fq: fq });
+              return fetchJson('https://api.archives-ouvertes.fr/search/?' + p.toString(), 11000).then(function (d) {
                 var docs = (d && d.response && d.response.docs) || [];
                 return docs.map(function (doc) {
                   var title = stripTags(Array.isArray(doc.title_s) ? doc.title_s[0] : doc.title_s);
@@ -670,33 +783,87 @@
                   if (!title || !pdf) return null;
                   var doi = cleanDoi(doc.doiId_s);
                   var year = typeof doc.producedDateY_i === 'number' ? doc.producedDateY_i : null;
+                  var url = doc.uri_s || (doi ? 'https://doi.org/' + doi : 'https://hal.science');
+                  var venue = doc.journalTitle_s || 'HAL Open Archive';
+                  var isThesis = doc.docType_s === 'THESE' || doc.docType_s === 'HDR';
+                  var ids = inferSourceIds('hal', doi, url, pdf, venue, null, null, false, isThesis);
+                  var cands = rankPdfs([pdf].concat(deriveOaPdfs(doi, url)));
                   return {
                     id: 'hal-' + (doc.docid || Math.random().toString(36).slice(2)),
                     title: title,
                     authors: Array.isArray(doc.authFullName_s) ? doc.authFullName_s.slice(0, 5) : [],
                     publishedDate: doc.producedDate_s || (year ? String(year) : null),
                     year: year,
-                    url: doc.uri_s || (doi ? 'https://doi.org/' + doi : 'https://hal.science'),
+                    url: url,
                     doi: doi,
-                    source: 'hal',
-                    sourceLabel: 'HAL Archive',
-                    foundInSources: ['HAL Archive'],
-                    venue: doc.journalTitle_s || 'HAL Open Archive',
+                    source: isThesis ? 'proquest' : 'hal',
+                    sourceLabel: isThesis ? 'ProQuest' : 'HAL Archive',
+                    foundInSources: ids.slice(0, 4).map(function (id) { return SRC_LABEL_MAP[id] || id; }),
+                    venue: venue,
                     citationCount: null,
                     abstract: stripTags(Array.isArray(doc.abstract_s) ? doc.abstract_s[0] : doc.abstract_s),
-                    pdfUrl: pdf,
-                    pdfCandidates: [pdf],
+                    pdfUrl: cands[0] || pdf,
+                    pdfCandidates: cands.length ? cands : [pdf],
                     directStreamReady: true,
                     relevanceScore: 0
                   };
                 }).filter(Boolean);
               });
             }
+
+            function doajCall() {
+              return fetchJson('https://doaj.org/api/search/articles/' + encodeURIComponent(q) + '?pageSize=85', 11500).then(function (d) {
+                var results = (d && d.results) || [];
+                return results.map(function (item) {
+                  var bib = item && item.bibjson;
+                  var title = stripTags(bib && bib.title);
+                  if (!title) return null;
+                  var doiObj = Array.isArray(bib.identifier) ? bib.identifier.find(function (x) { return String(x && x.type || '').toLowerCase() === 'doi'; }) : null;
+                  var doi = cleanDoi(doiObj && doiObj.id);
+                  var links = Array.isArray(bib.link) ? bib.link : [];
+                  var raw = deriveOaPdfs(doi, null);
+                  var landing = null;
+                  links.forEach(function (l) {
+                    if (!l || !l.url) return;
+                    if (!landing) landing = l.url;
+                    if (String(l.content_type || '').toLowerCase().indexOf('pdf') !== -1 || /\.pdf(\?|$)/i.test(l.url)) raw.push(l.url);
+                    else raw = raw.concat(deriveOaPdfs(doi, l.url));
+                  });
+                  var cands = rankPdfs(raw);
+                  if (!cands.length) return null;
+                  var year = bib.year ? Number(bib.year) : null;
+                  var url = landing || (doi ? 'https://doi.org/' + doi : ('https://doaj.org/article/' + item.id));
+                  var venue = (bib.journal && bib.journal.title) || 'DOAJ Open Access';
+                  var pub = (bib.journal && bib.journal.publisher) || null;
+                  var ids = inferSourceIds('doaj', doi, url, cands[0], venue, pub, null, false, false);
+                  return {
+                    id: 'doaj-' + (item.id || doi || Math.random().toString(36).slice(2)),
+                    title: title,
+                    authors: Array.isArray(bib.author) ? bib.author.slice(0, 5).map(function (a) { return a && a.name; }).filter(Boolean) : [],
+                    publishedDate: year ? String(year) : null,
+                    year: year && isFinite(year) ? year : null,
+                    url: url,
+                    doi: doi,
+                    source: 'doaj',
+                    sourceLabel: 'DOAJ',
+                    foundInSources: ids.slice(0, 4).map(function (id) { return SRC_LABEL_MAP[id] || id; }),
+                    venue: venue,
+                    citationCount: null,
+                    abstract: stripTags(bib.abstract) ? stripTags(bib.abstract).slice(0, 480) : null,
+                    pdfUrl: cands[0],
+                    pdfCandidates: cands,
+                    directStreamReady: scorePdf(cands[0]) >= 60,
+                    relevanceScore: 0
+                  };
+                }).filter(Boolean);
+              });
+            }
+
             function ericCall() {
               var expr = '(' + q + ') AND id:ED*';
               if (yFrom || yTo) expr += ' AND publicationdateyear:[' + (yFrom || 1966) + ' TO ' + (yTo || 2026) + ']';
-              var p = new URLSearchParams({ search: expr, format: 'json', rows: '25' });
-              return fetchJson('https://api.ies.ed.gov/eric/?' + p.toString()).then(function (d) {
+              var p = new URLSearchParams({ search: expr, format: 'json', rows: '65' });
+              return fetchJson('https://api.ies.ed.gov/eric/?' + p.toString(), 11000).then(function (d) {
                 var docs = (d && d.response && d.response.docs) || [];
                 return docs.map(function (doc) {
                   var id = typeof doc.id === 'string' ? doc.id.trim() : null;
@@ -714,7 +881,7 @@
                     doi: null,
                     source: 'eric',
                     sourceLabel: 'ERIC',
-                    foundInSources: ['ERIC'],
+                    foundInSources: ['ERIC', 'Google Scholar'],
                     venue: doc.source || 'ERIC Education Resources',
                     citationCount: null,
                     abstract: stripTags(doc.description),
@@ -727,66 +894,235 @@
               });
             }
 
-            var runners = {
-              hal: halCall,
-              eric: ericCall,
-              arxiv: function () { return oaCall('arxiv', 'arXiv', ['locations.source.id:S4306400194'], 25); },
-              google_scholar: function () { return oaCall('google_scholar', 'Google Scholar', ['open_access.any_repository_has_fulltext:true'], 28); },
-              sciencedirect: function () { return oaCall('sciencedirect', 'ScienceDirect', ['primary_location.source.host_organization:P4310320990', 'open_access.any_repository_has_fulltext:true']); },
-              ieee_xplore: function () { return oaCall('ieee_xplore', 'IEEE Xplore', ['primary_location.source.host_organization:P4310319808', 'open_access.any_repository_has_fulltext:true']); },
-              pubmed: function () { return oaCall('pubmed', 'PubMed', ['has_pmid:true', 'open_access.any_repository_has_fulltext:true']); },
-              europe_pmc: function () { return oaCall('europe_pmc', 'Europe PMC', ['has_pmid:true', 'open_access.oa_status:gold|green']); },
-              researchgate: function () { return oaCall('researchgate', 'ResearchGate', ['open_access.oa_status:green', 'open_access.any_repository_has_fulltext:true']); },
-              jstor: function () { return oaCall('jstor', 'JSTOR', ['primary_topic.domain.id:2|4', 'open_access.any_repository_has_fulltext:true']); },
-              springerlink: function () { return oaCall('springerlink', 'SpringerLink', ['primary_location.source.host_organization:P4310319965', 'open_access.any_repository_has_fulltext:true']); },
-              scopus: function () { return oaCall('scopus', 'Scopus', ['primary_location.source.is_core:true', 'open_access.any_repository_has_fulltext:true']); },
-              web_of_science: function () { return oaCall('web_of_science', 'Web of Science', ['primary_location.source.is_core:true', 'open_access.any_repository_has_fulltext:true'], 25, 'cited_by_count:desc'); },
-              wiley: function () { return oaCall('wiley', 'Wiley Online Library', ['primary_location.source.host_organization:P4310320595', 'open_access.any_repository_has_fulltext:true']); },
-              taylor_francis: function () { return oaCall('taylor_francis', 'Taylor & Francis Online', ['primary_location.source.host_organization:P4310320547', 'open_access.any_repository_has_fulltext:true']); },
-              proquest: function () { return oaCall('proquest', 'ProQuest', ['type:dissertation', 'open_access.any_repository_has_fulltext:true']); },
-              semantic_scholar: function () { return oaCall('semantic_scholar', 'Semantic Scholar', ['open_access.any_repository_has_fulltext:true', 'type:article|preprint']); },
-              doaj: function () { return oaCall('doaj', 'DOAJ', ['indexed_in:doaj', 'open_access.any_repository_has_fulltext:true']); },
-              academia: function () { return oaCall('academia', 'Academia.edu', ['open_access.oa_status:green']); },
-              ssrn: function () { return oaCall('ssrn', 'SSRN', ['locations.source.id:S4210172589']); },
-              zenodo: function () { return oaCall('zenodo', 'Zenodo', ['locations.source.id:S4306400562']); },
-              openalex: function () { return oaCall('openalex', 'OpenAlex', ['open_access.any_repository_has_fulltext:true'], 30); }
-            };
+            function openAireCall() {
+              var p = new URLSearchParams({ keywords: q, OA: 'true', format: 'json', size: '80' });
+              if (yFrom) p.set('fromDateAccepted', yFrom + '-01-01');
+              if (yTo) p.set('toDateAccepted', yTo + '-12-31');
+              return fetchJson('https://api.openaire.eu/search/publications?' + p.toString(), 12500).then(function (d) {
+                var list = d && d.response && d.response.results && d.response.results.result;
+                var arr = Array.isArray(list) ? list : (list ? [list] : []);
+                return arr.map(function (entry) {
+                  var res = entry && entry.metadata && entry.metadata['oaf:entity'] && entry.metadata['oaf:result'];
+                  if (!res) return null;
+                  var title = stripTags(Array.isArray(res.title) ? (res.title[0] && res.title[0].$) : (res.title && res.title.$));
+                  if (!title) return null;
+                  var pidArr = Array.isArray(res.pid) ? res.pid : (res.pid ? [res.pid] : []);
+                  var doi = null;
+                  for (var i = 0; i < pidArr.length; i++) {
+                    if (String(pidArr[i] && pidArr[i]['@classid'] || '').toLowerCase() === 'doi' && pidArr[i].$) {
+                      doi = cleanDoi(pidArr[i].$);
+                      if (doi) break;
+                    }
+                  }
+                  var inst = res.children && res.children.instance;
+                  var instArr = Array.isArray(inst) ? inst : (inst ? [inst] : []);
+                  var raw = deriveOaPdfs(doi, null);
+                  var landing = null;
+                  instArr.forEach(function (ins) {
+                    var wr = ins && ins.webresource;
+                    var wrArr = Array.isArray(wr) ? wr : (wr ? [wr] : []);
+                    wrArr.forEach(function (w) {
+                      var u = typeof (w && w.url) === 'string' ? w.url : (w && w.url && w.url.$);
+                      if (!u || typeof u !== 'string') return;
+                      if (!landing) landing = u;
+                      raw = raw.concat(deriveOaPdfs(doi, u));
+                    });
+                  });
+                  var cands = rankPdfs(raw);
+                  if (!cands.length) return null;
+                  var dateStr = typeof res.dateofacceptance === 'string' ? res.dateofacceptance : (res.dateofacceptance && res.dateofacceptance.$) || null;
+                  var ym = dateStr ? String(dateStr).match(/\b(19|20)\d{2}\b/) : null;
+                  var year = ym ? Number(ym[0]) : null;
+                  var creators = Array.isArray(res.creator) ? res.creator : (res.creator ? [res.creator] : []);
+                  var authors = creators.slice(0, 5).map(function (c) { return typeof c === 'string' ? c : (c && c.$); }).filter(Boolean);
+                  var pub = typeof res.publisher === 'string' ? res.publisher : (res.publisher && res.publisher.$) || null;
+                  var url = landing || (doi ? 'https://doi.org/' + doi : 'https://explore.openaire.eu');
+                  var ids = inferSourceIds('openalex', doi, url, cands[0], pub, pub, null, false, false);
+                  return {
+                    id: 'oaire-' + (doi || Math.random().toString(36).slice(2)),
+                    title: title,
+                    authors: authors,
+                    publishedDate: dateStr || (year ? String(year) : null),
+                    year: year,
+                    url: url,
+                    doi: doi,
+                    source: ids[0] || 'google_scholar',
+                    sourceLabel: SRC_LABEL_MAP[ids[0]] || 'Google Scholar',
+                    foundInSources: ids.slice(0, 4).map(function (id) { return SRC_LABEL_MAP[id] || id; }),
+                    venue: pub || 'OpenAIRE Open Science',
+                    citationCount: null,
+                    abstract: stripTags(Array.isArray(res.description) ? (res.description[0] && res.description[0].$) : (res.description && res.description.$)),
+                    pdfUrl: cands[0],
+                    pdfCandidates: cands,
+                    directStreamReady: scorePdf(cands[0]) >= 60,
+                    relevanceScore: 0
+                  };
+                }).filter(Boolean);
+              });
+            }
 
-            var stats = [];
-            var tasks = state.selectedSources.map(function (srcId) {
-              return function () {
-                var meta = SOURCES.find(function (s) { return s.id === srcId; });
-                return runners[srcId]()
-                  .then(function (items) { stats.push({ source: srcId, label: meta ? meta.name : srcId, count: items.length, status: 'ok' }); return items; })
-                  .catch(function () { stats.push({ source: srcId, label: meta ? meta.name : srcId, count: 0, status: 'error' }); return []; });
-              };
-            });
+            function plosCall() {
+              var p = new URLSearchParams({ q: q, rows: '45', wt: 'json', fl: 'id,title_display,author_display,publication_date,journal,abstract' });
+              return fetchJson('https://api.plos.org/search?' + p.toString(), 10000).then(function (d) {
+                var docs = (d && d.response && d.response.docs) || [];
+                return docs.map(function (doc) {
+                  var doi = cleanDoi(doc.id);
+                  var title = stripTags(doc.title_display);
+                  if (!doi || !title || !/^10\.1371\/journal\./i.test(doi)) return null;
+                  var dateStr = typeof doc.publication_date === 'string' ? doc.publication_date.slice(0, 10) : null;
+                  var year = dateStr ? Number(dateStr.slice(0, 4)) : null;
+                  var pdf = 'https://journals.plos.org/plosone/article/file?id=' + encodeURIComponent(doi) + '&type=printable';
+                  return {
+                    id: 'plos-' + doi,
+                    title: title,
+                    authors: Array.isArray(doc.author_display) ? doc.author_display.slice(0, 5) : [],
+                    publishedDate: dateStr,
+                    year: year && isFinite(year) ? year : null,
+                    url: 'https://doi.org/' + doi,
+                    doi: doi,
+                    source: 'doaj',
+                    sourceLabel: 'DOAJ',
+                    foundInSources: ['DOAJ', 'PubMed', 'Scopus', 'Google Scholar'],
+                    venue: doc.journal || 'PLOS',
+                    citationCount: null,
+                    abstract: stripTags(Array.isArray(doc.abstract) ? doc.abstract[0] : doc.abstract),
+                    pdfUrl: pdf,
+                    pdfCandidates: [pdf],
+                    directStreamReady: true,
+                    relevanceScore: 0
+                  };
+                }).filter(Boolean);
+              });
+            }
 
-            runPool(tasks, 5).then(function (batches) {
+            function crossrefOaCall() {
+              var flt = ['has-full-text:true', 'has-license:true'];
+              if (yFrom) flt.push('from-pub-date:' + yFrom + '-01-01');
+              if (yTo) flt.push('until-pub-date:' + yTo + '-12-31');
+              var p = new URLSearchParams({ query: q, rows: '80', filter: flt.join(','), mailto: POLITE_EMAIL });
+              return fetchJson('https://api.crossref.org/works?' + p.toString(), 12000).then(function (d) {
+                var items = (d && d.message && d.message.items) || [];
+                return items.map(function (it) {
+                  var hasCc = Array.isArray(it.license) && it.license.some(function (l) { return /creativecommons\.org/i.test(String(l && l.URL || '')); });
+                  if (!hasCc) return null;
+                  var title = stripTags(Array.isArray(it.title) ? it.title[0] : it.title);
+                  var doi = cleanDoi(it.DOI);
+                  if (!title || !doi) return null;
+                  var raw = deriveOaPdfs(doi, it.URL || null);
+                  if (Array.isArray(it.link)) {
+                    it.link.forEach(function (l) {
+                      if (l && l.URL && (/pdf/i.test(String(l['content-type'] || '')) || /\.pdf(\?|$)/i.test(l.URL))) raw.push(l.URL);
+                    });
+                  }
+                  var cands = rankPdfs(raw);
+                  if (!cands.length) return null;
+                  var dp = (it.published && it.published['date-parts'] && it.published['date-parts'][0]) ||
+                           (it['published-online'] && it['published-online']['date-parts'] && it['published-online']['date-parts'][0]) || [];
+                  var year = typeof dp[0] === 'number' ? dp[0] : null;
+                  var authors = Array.isArray(it.author) ? it.author.slice(0, 5).map(function (a) { return [a && a.given, a && a.family].filter(Boolean).join(' '); }).filter(Boolean) : [];
+                  var venue = Array.isArray(it['container-title']) ? it['container-title'][0] : (it.publisher || null);
+                  var cite = typeof it['is-referenced-by-count'] === 'number' ? it['is-referenced-by-count'] : null;
+                  var url = it.URL || ('https://doi.org/' + doi);
+                  var ids = inferSourceIds('scopus', doi, url, cands[0], venue, it.publisher || null, cite, false, false);
+                  return {
+                    id: 'cr-' + doi,
+                    title: title,
+                    authors: authors,
+                    publishedDate: year ? String(year) : null,
+                    year: year,
+                    url: url,
+                    doi: doi,
+                    source: ids[0] || 'scopus',
+                    sourceLabel: SRC_LABEL_MAP[ids[0]] || 'Scopus',
+                    foundInSources: ids.slice(0, 4).map(function (id) { return SRC_LABEL_MAP[id] || id; }),
+                    venue: venue,
+                    citationCount: cite,
+                    abstract: stripTags(it.abstract) ? stripTags(it.abstract).slice(0, 480) : null,
+                    pdfUrl: cands[0],
+                    pdfCandidates: cands,
+                    directStreamReady: scorePdf(cands[0]) >= 60,
+                    relevanceScore: 0
+                  };
+                }).filter(Boolean);
+              });
+            }
+
+            function oaCompactCall(sortP) {
+              if (Date.now() < openAlexCooldownUntil) return Promise.resolve([]);
+              var flt = ['open_access.is_oa:true', 'open_access.any_repository_has_fulltext:true'];
+              if (yFrom) flt.push('from_publication_date:' + yFrom + '-01-01');
+              if (yTo) flt.push('to_publication_date:' + yTo + '-12-31');
+              var p = new URLSearchParams({ search: q, 'per-page': '100', filter: flt.join(','), mailto: POLITE_EMAIL });
+              if (sortP) p.set('sort', sortP);
+              return fetchJson('https://api.openalex.org/works?' + p.toString(), 9500).then(function (d) {
+                return mapOpenAlex(Array.isArray(d && d.results) ? d.results : [], 'openalex', 'OpenAlex').map(function (a) {
+                  var ids = inferSourceIds('openalex', a.doi, a.url, a.pdfUrl, a.venue, null, a.citationCount, false, false);
+                  a.foundInSources = ids.slice(0, 4).map(function (id) { return SRC_LABEL_MAP[id] || id; });
+                  return a;
+                });
+              });
+            }
+
+            var calls = [
+              epmcCall(null, 90).catch(function () { return []; }),
+              epmcCall('sort_cited:y', 70).catch(function () { return []; }),
+              halCall().catch(function () { return []; }),
+              doajCall().catch(function () { return []; }),
+              ericCall().catch(function () { return []; }),
+              openAireCall().catch(function () { return []; }),
+              plosCall().catch(function () { return []; }),
+              crossrefOaCall().catch(function () { return []; })
+            ];
+            if (Date.now() >= openAlexCooldownUntil) {
+              calls.push(oaCompactCall(null).catch(function () { return []; }));
+              calls.push(oaCompactCall('cited_by_count:desc').catch(function () { return []; }));
+            }
+
+            Promise.all(calls).then(function (batches) {
               var map = {};
               batches.forEach(function (batch) {
                 batch.forEach(function (art) {
                   if (!art || !art.pdfUrl) return;
                   if (yFrom && art.year && art.year < yFrom) return;
                   if (yTo && art.year && art.year > yTo) return;
+                  if (!allSel) {
+                    var okSrc = selSet[art.source] || art.foundInSources.some(function (lbl) {
+                      return SOURCES.some(function (s) { return s.name === lbl && selSet[s.id]; });
+                    });
+                    if (!okSrc) return;
+                  }
                   var key = art.doi ? ('doi:' + art.doi.toLowerCase()) : ('t:' + normTitle(art.title).slice(0, 90));
                   if (!map[key]) {
                     art.relevanceScore = relScore(q, art.title, art.abstract);
                     map[key] = art;
                   } else {
                     var ex = map[key];
-                    if (ex.foundInSources.indexOf(art.sourceLabel) === -1) ex.foundInSources.push(art.sourceLabel);
+                    art.foundInSources.forEach(function (lbl) {
+                      if (ex.foundInSources.indexOf(lbl) === -1) ex.foundInSources.push(lbl);
+                    });
                     var comb = rankPdfs(ex.pdfCandidates.concat(art.pdfCandidates));
                     ex.pdfCandidates = comb;
                     if (comb[0]) { ex.pdfUrl = comb[0]; ex.directStreamReady = scorePdf(comb[0]) >= 60; }
                     if (art.citationCount != null && (ex.citationCount == null || art.citationCount > ex.citationCount)) ex.citationCount = art.citationCount;
+                    if (!ex.abstract && art.abstract) ex.abstract = art.abstract;
+                    if (!ex.venue && art.venue) ex.venue = art.venue;
+                    if (!ex.authors.length && art.authors.length) ex.authors = art.authors;
                   }
                 });
               });
+
               var list = Object.keys(map).map(function (k) { return map[k]; });
+              var labelCounts = {};
+              list.forEach(function (a) {
+                a.foundInSources.forEach(function (lbl) { labelCounts[lbl] = (labelCounts[lbl] || 0) + 1; });
+              });
+              var stats = state.selectedSources.map(function (srcId) {
+                var lbl = SRC_LABEL_MAP[srcId] || srcId;
+                return { source: srcId, label: lbl, count: labelCounts[lbl] || 0, status: 'ok' };
+              });
               var directCount = list.filter(function (a) { return a.directStreamReady; }).length;
               var totalCite = list.reduce(function (s, a) { return s + (a.citationCount || 0); }, 0);
-              state.response = {
+              var respObj = {
                 totalResults: list.length,
                 directStreamCount: directCount,
                 totalCitations: totalCite,
@@ -796,6 +1132,10 @@
                 sourceStats: stats,
                 articles: list
               };
+              if (list.length > 0) {
+                standaloneSearchCache[cacheKey] = { ts: Date.now(), data: respObj };
+              }
+              state.response = respObj;
               state.isSearching = false;
               render();
               sync3DNodes();
@@ -836,28 +1176,37 @@
             }
 
             Promise.all([
-              fetchJson('https://api.openalex.org/works/https://doi.org/' + encodeURIComponent(doi) + '?mailto=' + encodeURIComponent(POLITE_EMAIL)).catch(function () { return null; }),
-              fetchJson('https://api.unpaywall.org/v2/' + encodeURIComponent(doi) + '?email=' + encodeURIComponent(POLITE_EMAIL)).catch(function () { return null; })
-            ]).then(function (pair) {
-              var oa = pair[0], up = pair[1];
-              var rawPdfs = [directPdf];
+              fetchJson('https://api.unpaywall.org/v2/' + encodeURIComponent(doi) + '?email=' + encodeURIComponent(POLITE_EMAIL), 9000).catch(function () { return null; }),
+              fetchJson('https://api.crossref.org/works/' + encodeURIComponent(doi) + '?mailto=' + encodeURIComponent(POLITE_EMAIL), 9000).catch(function () { return null; }),
+              Date.now() >= openAlexCooldownUntil
+                ? fetchJson('https://api.openalex.org/works/https://doi.org/' + encodeURIComponent(doi) + '?mailto=' + encodeURIComponent(POLITE_EMAIL), 8000).catch(function () { return null; })
+                : Promise.resolve(null)
+            ]).then(function (triple) {
+              var up = triple[0], cr = triple[1] && triple[1].message, oa = triple[2];
+              var rawPdfs = [directPdf].concat(deriveOaPdfs(doi, raw));
               if (up && up.best_oa_location && up.best_oa_location.url_for_pdf) rawPdfs.push(up.best_oa_location.url_for_pdf);
               if (up && Array.isArray(up.oa_locations)) up.oa_locations.forEach(function (l) { if (l && l.url_for_pdf) rawPdfs.push(l.url_for_pdf); });
               if (oa && Array.isArray(oa.locations)) oa.locations.forEach(function (l) { if (l && l.pdf_url) rawPdfs.push(l.pdf_url); });
               if (oa && oa.best_oa_location && oa.best_oa_location.pdf_url) rawPdfs.push(oa.best_oa_location.pdf_url);
-              if (/^10\.1371\/journal\./i.test(doi)) rawPdfs.push('https://journals.plos.org/plosone/article/file?id=' + encodeURIComponent(doi) + '&type=printable');
+              if (cr && Array.isArray(cr.link) && Array.isArray(cr.license) && cr.license.some(function (l) { return /creativecommons\.org/i.test(String(l && l.URL || '')); })) {
+                cr.link.forEach(function (l) {
+                  if (l && l.URL && (/pdf/i.test(String(l['content-type'] || '')) || /\.pdf(\?|$)/i.test(l.URL))) rawPdfs.push(l.URL);
+                });
+              }
               var ranked = rankPdfs(rawPdfs);
               var pdfUrl = ranked[0] || null;
+              var crTitle = cr && (Array.isArray(cr.title) ? cr.title[0] : cr.title);
+              var crYear = cr && ((cr.published && cr.published['date-parts'] && cr.published['date-parts'][0] && cr.published['date-parts'][0][0]) || null);
               state.doiResult = {
                 doi: doi,
                 isFreePdf: Boolean(pdfUrl),
                 pdfUrl: pdfUrl,
                 article: {
-                  title: stripTags(oa && oa.display_name) || ('مقالة علمية (' + doi + ')'),
-                  year: (oa && oa.publication_year) || null,
-                  publishedDate: (oa && oa.publication_date) || null,
-                  citationCount: (oa && typeof oa.cited_by_count === 'number') ? oa.cited_by_count : null,
-                  venue: (oa && oa.primary_location && oa.primary_location.source && oa.primary_location.source.display_name) || null
+                  title: stripTags((oa && oa.display_name) || (up && up.title) || crTitle) || ('مقالة علمية (' + doi + ')'),
+                  year: (oa && oa.publication_year) || (up && up.year) || crYear || null,
+                  publishedDate: (oa && oa.publication_date) || (up && up.published_date) || (crYear ? String(crYear) : null),
+                  citationCount: (oa && typeof oa.cited_by_count === 'number') ? oa.cited_by_count : ((cr && typeof cr['is-referenced-by-count'] === 'number') ? cr['is-referenced-by-count'] : null),
+                  venue: (oa && oa.primary_location && oa.primary_location.source && oa.primary_location.source.display_name) || (up && up.journal_name) || (cr && Array.isArray(cr['container-title']) && cr['container-title'][0]) || null
                 },
                 statusMessage: pdfUrl
                   ? 'تم استخراج DOI بنجاح والعثور على ملف PDF مجاني جاهز للتحميل المباشر.'

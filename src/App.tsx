@@ -156,6 +156,7 @@ function ResearchWorkspace() {
     setIsSearching(true);
     setSearchError(null);
     setSourceFilter('all');
+    setDirectStreamOnly(false);
     setWithinFilter('');
     setVisibleCount(PAGE_SIZE);
     setSelectedArticleId(null);

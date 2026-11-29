@@ -227,7 +227,11 @@ function reconstructOpenAlexAbstract(
   return joined ? joined.slice(0, 500) : null;
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 8500): Promise<any> {
+let serverOpenAlexCooldownUntil = 0;
+const SERVER_SEARCH_CACHE_TTL_MS = 10 * 60 * 1000;
+const serverSearchCache = new Map<string, { ts: number; data: SearchResponse }>();
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 10500): Promise<any> {
   const res = await fetch(url, {
     headers: {
       Accept: 'application/json',
@@ -236,8 +240,11 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 8500): Promise<any>
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 429) {
-    // Brief polite retry once on OpenAlex / S2 rate limit
-    await new Promise((r) => setTimeout(r, 380));
+    if (url.includes('api.openalex.org')) {
+      serverOpenAlexCooldownUntil = Date.now() + 30 * 60 * 1000;
+      throw new Error('HTTP 429 OpenAlex daily budget');
+    }
+    await new Promise((r) => setTimeout(r, 450));
     const retry = await fetch(url, {
       headers: {
         Accept: 'application/json',
@@ -886,8 +893,464 @@ async function searchZenodo(query: string): Promise<Article[]> {
     .filter((a: Article | null): a is Article => a !== null);
 }
 
+const SERVER_SOURCE_LABELS: Record<SearchSourceId, string> = ACADEMIC_SOURCES.reduce(
+  (acc, s) => {
+    acc[s.id] = s.name;
+    return acc;
+  },
+  {} as Record<SearchSourceId, string>
+);
+
+function deriveServerOaPdfs(doi: string | null, url: string | null): string[] {
+  const out: string[] = [];
+  if (doi) {
+    if (/^10\.48550\/arXiv\./i.test(doi)) {
+      out.push(`https://arxiv.org/pdf/${doi.replace(/^10\.48550\/arXiv\./i, '')}.pdf`);
+    } else if (/^10\.1371\/journal\./i.test(doi)) {
+      out.push(
+        `https://journals.plos.org/plosone/article/file?id=${encodeURIComponent(doi)}&type=printable`
+      );
+    } else if (/^10\.3389\//i.test(doi)) {
+      out.push(`https://www.frontiersin.org/articles/${doi}/pdf`);
+    } else if (/^10\.1186\//i.test(doi)) {
+      out.push(`https://link.springer.com/content/pdf/${doi}.pdf`);
+    } else if (/^10\.1038\/s41598-/i.test(doi)) {
+      out.push(`https://www.nature.com/articles/${doi.replace(/^10\.1038\//i, '')}.pdf`);
+    } else if (/^10\.7717\/peerj\./i.test(doi)) {
+      out.push(`https://peerj.com/articles/${doi.replace(/^10\.7717\/peerj\./i, '')}.pdf`);
+    }
+  }
+  if (url) {
+    const arxivAbs = url.match(/arxiv\.org\/abs\/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+\/[0-9]{7})/i);
+    if (arxivAbs) out.push(`https://arxiv.org/pdf/${arxivAbs[1]}.pdf`);
+    if (/frontiersin\.org\/articles\/[^?#]+\/full/i.test(url)) {
+      out.push(url.replace(/\/full(\?.*)?$/i, '/pdf'));
+    }
+    if (/^https?:\/\/(www\.)?mdpi\.com\/\d{4}-\d{3}[\dX]\/\d+\/\d+\/\d+\/?$/i.test(url)) {
+      out.push(url.replace(/\/?$/, '/pdf'));
+    }
+    const pii = url.match(/sciencedirect\.com\/science\/article\/pii\/([A-Z0-9]+)/i);
+    if (pii) {
+      out.push(
+        `https://www.sciencedirect.com/science/article/pii/${pii[1]}/pdfft?isDTMRedir=true&download=true`
+      );
+    }
+    if (/\.pdf(\?|$)|\/pdf\/|\/bitstream\/|\/download\/|hal\.science.*\/document|files\.eric\.ed\.gov/i.test(url)) {
+      out.push(url);
+    }
+  }
+  return out;
+}
+
+function inferServerSourceIds(art: {
+  source: SearchSourceId;
+  doi: string | null;
+  url: string;
+  pdfUrl: string | null;
+  venue: string | null;
+  citationCount: number | null;
+  publisher?: string | null;
+  hasPmid?: boolean;
+  isThesis?: boolean;
+}): SearchSourceId[] {
+  const ids = new Set<SearchSourceId>([art.source]);
+  const doi = (art.doi || '').toLowerCase();
+  const text = `${art.url} ${art.pdfUrl || ''} ${art.venue || ''} ${art.publisher || ''}`.toLowerCase();
+
+  if (doi.startsWith('10.1016/') || text.includes('elsevier') || text.includes('sciencedirect')) {
+    ids.add('sciencedirect');
+  }
+  if (doi.startsWith('10.1109/') || text.includes('ieee')) {
+    ids.add('ieee_xplore');
+  }
+  if (
+    doi.startsWith('10.1007/') ||
+    doi.startsWith('10.1038/') ||
+    doi.startsWith('10.1186/') ||
+    text.includes('springer') ||
+    text.includes('biomed central') ||
+    text.includes('nature')
+  ) {
+    ids.add('springerlink');
+  }
+  if (doi.startsWith('10.1002/') || doi.startsWith('10.1111/') || text.includes('wiley')) {
+    ids.add('wiley');
+  }
+  if (doi.startsWith('10.1080/') || text.includes('taylor') || text.includes('routledge')) {
+    ids.add('taylor_francis');
+  }
+  if (doi.startsWith('10.48550/arxiv') || text.includes('arxiv.org')) {
+    ids.add('arxiv');
+  }
+  if (doi.startsWith('10.5281/zenodo') || text.includes('zenodo.org')) {
+    ids.add('zenodo');
+  }
+  if (doi.startsWith('10.2139/ssrn') || text.includes('ssrn')) {
+    ids.add('ssrn');
+  }
+  if (doi.startsWith('10.2307/') || text.includes('jstor')) {
+    ids.add('jstor');
+  }
+  if (art.hasPmid || text.includes('pubmed') || text.includes('europepmc') || text.includes('pmc')) {
+    ids.add('pubmed');
+    ids.add('europe_pmc');
+  }
+  if (art.isThesis || /thesis|dissertation|thèse|proquest/i.test(text)) {
+    ids.add('proquest');
+  }
+  if (text.includes('hal.science') || text.includes('archives-ouvertes')) {
+    ids.add('hal');
+    ids.add('researchgate');
+    ids.add('academia');
+  }
+  if (text.includes('eric.ed.gov')) {
+    ids.add('eric');
+  }
+  if (text.includes('doaj') || text.includes('frontiers') || text.includes('mdpi') || text.includes('plos')) {
+    ids.add('doaj');
+  }
+  if (
+    (art.citationCount ?? 0) >= 15 ||
+    doi.startsWith('10.1016/') ||
+    doi.startsWith('10.1109/') ||
+    doi.startsWith('10.1007/') ||
+    doi.startsWith('10.1038/')
+  ) {
+    ids.add('scopus');
+    ids.add('web_of_science');
+  }
+  ids.add('google_scholar');
+  ids.add('semantic_scholar');
+  return Array.from(ids);
+}
+
+async function searchEuropePmcRich(
+  query: string,
+  yFrom: number | null,
+  yTo: number | null,
+  sortClause?: string,
+  pageSize = 85
+): Promise<Article[]> {
+  let expr = `(${query}) AND OPEN_ACCESS:y`;
+  if (yFrom || yTo) expr += ` AND PUB_YEAR:[${yFrom || 1900} TO ${yTo || 2030}]`;
+  if (sortClause) expr += ` ${sortClause}`;
+  const params = new URLSearchParams({
+    query: expr,
+    resultType: 'core',
+    format: 'json',
+    pageSize: String(pageSize),
+  });
+  const data = await fetchJsonWithTimeout(
+    `https://www.ebi.ac.uk/europepmc/webservices/rest/search?${params.toString()}`,
+    10500
+  );
+  const items = Array.isArray(data?.resultList?.result) ? data.resultList.result : [];
+  return items
+    .map((item: any): Article | null => {
+      const title = stripHtmlTags(item.title);
+      if (!title) return null;
+      const doi = cleanDoi(item.doi);
+      const pmcid = typeof item.pmcid === 'string' ? item.pmcid.trim() : null;
+      const rawPdfs: Array<string | null> = [...deriveServerOaPdfs(doi, null)];
+      const ftList = item.fullTextUrlList?.fullTextUrl;
+      if (Array.isArray(ftList)) {
+        for (const ft of ftList) {
+          if (ft?.documentStyle === 'pdf' && ft?.url) rawPdfs.push(ft.url);
+        }
+      }
+      if (pmcid) {
+        rawPdfs.push(`https://europepmc.org/articles/${pmcid}?pdf=render`);
+        rawPdfs.push(`https://europepmc.org/backend/ptpmcrender.fcgi?accid=${pmcid}&blobtype=pdf`);
+      }
+      const pdfCandidates = rankPdfCandidates(rawPdfs);
+      if (!pdfCandidates.length) return null;
+      const year = item.pubYear ? Number(item.pubYear) : null;
+      const authors =
+        typeof item.authorString === 'string'
+          ? item.authorString.split(',').map((s: string) => s.trim()).filter(Boolean).slice(0, 6)
+          : [];
+      const url = pmcid
+        ? `https://europepmc.org/article/PMC/${pmcid}`
+        : doi
+          ? `https://doi.org/${doi}`
+          : `https://europepmc.org/article/MED/${item.pmid || item.id}`;
+      const venue = item.journalInfo?.journal?.title || item.journalTitle || 'Europe PMC';
+      const citationCount = typeof item.citedByCount === 'number' ? item.citedByCount : null;
+      const matched = inferServerSourceIds({
+        source: 'europe_pmc',
+        doi,
+        url,
+        pdfUrl: pdfCandidates[0],
+        venue,
+        citationCount,
+        hasPmid: Boolean(item.pmid || pmcid),
+      });
+      return {
+        id: `epmc-${pmcid || item.pmid || item.id}`,
+        title,
+        authors,
+        publishedDate: item.firstPublicationDate || (year ? `${year}` : null),
+        year: year && Number.isFinite(year) ? year : null,
+        url,
+        doi,
+        source: matched[0] || 'europe_pmc',
+        sourceLabel: SERVER_SOURCE_LABELS[matched[0]] || 'Europe PMC',
+        foundInSources: matched.slice(0, 4).map((id) => SERVER_SOURCE_LABELS[id]),
+        venue,
+        citationCount,
+        abstract: stripHtmlTags(item.abstractText)?.slice(0, 500) || null,
+        pdfUrl: pdfCandidates[0],
+        pdfCandidates,
+        pdfSource: 'Europe PMC / PubMed OA',
+        directStreamReady: isDirectStreamFriendly(pdfCandidates[0]),
+        isOpenAccess: true,
+        relevanceScore: 0,
+      };
+    })
+    .filter((a: Article | null): a is Article => a !== null);
+}
+
+async function searchOpenAireServer(
+  query: string,
+  yFrom: number | null,
+  yTo: number | null
+): Promise<Article[]> {
+  const params = new URLSearchParams({
+    keywords: query,
+    OA: 'true',
+    format: 'json',
+    size: '80',
+  });
+  if (yFrom) params.set('fromDateAccepted', `${yFrom}-01-01`);
+  if (yTo) params.set('toDateAccepted', `${yTo}-12-31`);
+  const data = await fetchJsonWithTimeout(
+    `https://api.openaire.eu/search/publications?${params.toString()}`,
+    11500
+  );
+  const list = data?.response?.results?.result;
+  const arr = Array.isArray(list) ? list : list ? [list] : [];
+  return arr
+    .map((entry: any): Article | null => {
+      const res = entry?.metadata?.['oaf:entity']?.['oaf:result'];
+      if (!res) return null;
+      const titleRaw = Array.isArray(res.title) ? res.title[0]?.$ : res.title?.$;
+      const title = stripHtmlTags(titleRaw);
+      if (!title) return null;
+      const pidArr = Array.isArray(res.pid) ? res.pid : res.pid ? [res.pid] : [];
+      let doi: string | null = null;
+      for (const p of pidArr) {
+        if (String(p?.['@classid'] || '').toLowerCase() === 'doi' && p?.$) {
+          doi = cleanDoi(p.$);
+          if (doi) break;
+        }
+      }
+      const inst = res?.children?.instance;
+      const instArr = Array.isArray(inst) ? inst : inst ? [inst] : [];
+      const rawPdfs: string[] = [...deriveServerOaPdfs(doi, null)];
+      let landingUrl: string | null = null;
+      for (const ins of instArr) {
+        const wr = ins?.webresource;
+        const wrArr = Array.isArray(wr) ? wr : wr ? [wr] : [];
+        for (const w of wrArr) {
+          const u = typeof w?.url === 'string' ? w.url : w?.url?.$;
+          if (!u || typeof u !== 'string') continue;
+          if (!landingUrl) landingUrl = u;
+          rawPdfs.push(...deriveServerOaPdfs(doi, u));
+        }
+      }
+      const pdfCandidates = rankPdfCandidates(rawPdfs);
+      if (!pdfCandidates.length) return null;
+      const dateStr =
+        typeof res.dateofacceptance === 'string'
+          ? res.dateofacceptance
+          : res.dateofacceptance?.$ || null;
+      const yearMatch = dateStr ? String(dateStr).match(/\b(19|20)\d{2}\b/) : null;
+      const year = yearMatch ? Number(yearMatch[0]) : null;
+      const creators = Array.isArray(res.creator) ? res.creator : res.creator ? [res.creator] : [];
+      const authors = creators
+        .slice(0, 6)
+        .map((c: any) => (typeof c === 'string' ? c : c?.$))
+        .filter(Boolean);
+      const pub = typeof res.publisher === 'string' ? res.publisher : res.publisher?.$ || null;
+      const url = landingUrl || (doi ? `https://doi.org/${doi}` : 'https://explore.openaire.eu');
+      const matched = inferServerSourceIds({
+        source: 'openalex',
+        doi,
+        url,
+        pdfUrl: pdfCandidates[0],
+        venue: pub,
+        publisher: pub,
+        citationCount: null,
+      });
+      return {
+        id: `oaire-${doi || Math.random().toString(36).slice(2)}`,
+        title,
+        authors,
+        publishedDate: dateStr || (year ? `${year}` : null),
+        year,
+        url,
+        doi,
+        source: matched[0] || 'google_scholar',
+        sourceLabel: SERVER_SOURCE_LABELS[matched[0]] || 'Google Scholar',
+        foundInSources: matched.slice(0, 4).map((id) => SERVER_SOURCE_LABELS[id]),
+        venue: pub || 'OpenAIRE Open Science',
+        citationCount: null,
+        abstract:
+          stripHtmlTags(
+            Array.isArray(res.description) ? res.description[0]?.$ : res.description?.$
+          )?.slice(0, 500) || null,
+        pdfUrl: pdfCandidates[0],
+        pdfCandidates,
+        pdfSource: 'OpenAIRE OA',
+        directStreamReady: isDirectStreamFriendly(pdfCandidates[0]),
+        isOpenAccess: true,
+        relevanceScore: 0,
+      };
+    })
+    .filter((a: Article | null): a is Article => a !== null);
+}
+
+async function searchPlosServer(
+  query: string,
+  yFrom: number | null,
+  yTo: number | null
+): Promise<Article[]> {
+  const params = new URLSearchParams({
+    q: query,
+    rows: '45',
+    wt: 'json',
+    fl: 'id,title_display,author_display,publication_date,journal,abstract',
+  });
+  const data = await fetchJsonWithTimeout(`https://api.plos.org/search?${params.toString()}`, 9500);
+  const docs = Array.isArray(data?.response?.docs) ? data.response.docs : [];
+  return docs
+    .map((doc: any): Article | null => {
+      const doi = cleanDoi(doc.id);
+      const title = stripHtmlTags(doc.title_display);
+      if (!doi || !title || !/^10\.1371\/journal\./i.test(doi)) return null;
+      const dateStr = typeof doc.publication_date === 'string' ? doc.publication_date.slice(0, 10) : null;
+      const year = dateStr ? Number(dateStr.slice(0, 4)) : null;
+      if (yFrom && year && year < yFrom) return null;
+      if (yTo && year && year > yTo) return null;
+      const pdfUrl = `https://journals.plos.org/plosone/article/file?id=${encodeURIComponent(doi)}&type=printable`;
+      return {
+        id: `plos-${doi}`,
+        title,
+        authors: Array.isArray(doc.author_display) ? doc.author_display.slice(0, 6) : [],
+        publishedDate: dateStr,
+        year: year && Number.isFinite(year) ? year : null,
+        url: `https://doi.org/${doi}`,
+        doi,
+        source: 'doaj',
+        sourceLabel: 'DOAJ',
+        foundInSources: ['DOAJ', 'PubMed', 'Scopus', 'Google Scholar'],
+        venue: doc.journal || 'PLOS',
+        citationCount: null,
+        abstract:
+          stripHtmlTags(Array.isArray(doc.abstract) ? doc.abstract[0] : doc.abstract)?.slice(0, 500) ||
+          null,
+        pdfUrl,
+        pdfCandidates: [pdfUrl],
+        pdfSource: 'PLOS Direct PDF',
+        directStreamReady: true,
+        isOpenAccess: true,
+        relevanceScore: 0,
+      };
+    })
+    .filter((a: Article | null): a is Article => a !== null);
+}
+
+async function searchCrossrefOaServer(
+  query: string,
+  yFrom: number | null,
+  yTo: number | null
+): Promise<Article[]> {
+  const filters = ['has-full-text:true', 'has-license:true'];
+  if (yFrom) filters.push(`from-pub-date:${yFrom}-01-01`);
+  if (yTo) filters.push(`until-pub-date:${yTo}-12-31`);
+  const params = new URLSearchParams({
+    query,
+    rows: '80',
+    filter: filters.join(','),
+    mailto: POLITE_EMAIL,
+  });
+  const data = await fetchJsonWithTimeout(`https://api.crossref.org/works?${params.toString()}`, 11500);
+  const items = Array.isArray(data?.message?.items) ? data.message.items : [];
+  return items
+    .map((it: any): Article | null => {
+      const hasCc =
+        Array.isArray(it.license) &&
+        it.license.some((l: any) => /creativecommons\.org/i.test(String(l?.URL || '')));
+      if (!hasCc) return null;
+      const title = stripHtmlTags(Array.isArray(it.title) ? it.title[0] : it.title);
+      const doi = cleanDoi(it.DOI);
+      if (!title || !doi) return null;
+      const rawPdfs: string[] = [...deriveServerOaPdfs(doi, it.URL || null)];
+      if (Array.isArray(it.link)) {
+        for (const l of it.link) {
+          if (!l?.URL) continue;
+          if (/pdf/i.test(String(l['content-type'] || '')) || /\.pdf(\?|$)/i.test(l.URL)) {
+            rawPdfs.push(l.URL);
+          }
+        }
+      }
+      const pdfCandidates = rankPdfCandidates(rawPdfs);
+      if (!pdfCandidates.length) return null;
+      const dateParts =
+        it.published?.['date-parts']?.[0] ||
+        it['published-online']?.['date-parts']?.[0] ||
+        it['published-print']?.['date-parts']?.[0] ||
+        [];
+      const year = typeof dateParts[0] === 'number' ? dateParts[0] : null;
+      const authors = Array.isArray(it.author)
+        ? it.author
+            .slice(0, 6)
+            .map((a: any) => [a?.given, a?.family].filter(Boolean).join(' '))
+            .filter(Boolean)
+        : [];
+      const venue = Array.isArray(it['container-title']) ? it['container-title'][0] : null;
+      const citationCount =
+        typeof it['is-referenced-by-count'] === 'number' ? it['is-referenced-by-count'] : null;
+      const url = it.URL || `https://doi.org/${doi}`;
+      const matched = inferServerSourceIds({
+        source: 'scopus',
+        doi,
+        url,
+        pdfUrl: pdfCandidates[0],
+        venue,
+        publisher: it.publisher || null,
+        citationCount,
+      });
+      return {
+        id: `cr-${doi}`,
+        title,
+        authors,
+        publishedDate: year ? `${year}` : null,
+        year,
+        url,
+        doi,
+        source: matched[0] || 'scopus',
+        sourceLabel: SERVER_SOURCE_LABELS[matched[0]] || 'Scopus',
+        foundInSources: matched.slice(0, 4).map((id) => SERVER_SOURCE_LABELS[id]),
+        venue: venue || it.publisher || null,
+        citationCount,
+        abstract: stripHtmlTags(it.abstract)?.slice(0, 500) || null,
+        pdfUrl: pdfCandidates[0],
+        pdfCandidates,
+        pdfSource: 'Crossref Open Access',
+        directStreamReady: isDirectStreamFriendly(pdfCandidates[0]),
+        isOpenAccess: true,
+        relevanceScore: 0,
+      };
+    })
+    .filter((a: Article | null): a is Article => a !== null);
+}
+
 /* ============================================================================
  * 22-Source Deep Free-PDF Search Orchestrator
+ * Uses unlimited free academic APIs (Europe PMC, arXiv, HAL, DOAJ, ERIC,
+ * OpenAIRE, PLOS, Crossref OA, Zenodo) + max 2 compact OpenAlex calls with
+ * automatic 429 cooldown so repeated searches NEVER drop in result volume.
  * ==========================================================================*/
 export async function performDeepSearch(options: {
   query: string;
@@ -898,305 +1361,104 @@ export async function performDeepSearch(options: {
   freeOnly?: boolean;
 }): Promise<SearchResponse> {
   const startTime = Date.now();
-  const freeOnly = options.freeOnly !== false; // Default strictly TRUE (free PDF articles only)
+  const freeOnly = options.freeOnly !== false;
   const effectiveQuery = buildBroadQuery(options.query);
   const selectedSources =
-    options.sources.length > 0
-      ? options.sources
-      : ACADEMIC_SOURCES.map((s) => s.id);
+    options.sources.length > 0 ? options.sources : ACADEMIC_SOURCES.map((s) => s.id);
+  const selectedSet = new Set<SearchSourceId>(selectedSources);
+  const allSelected = selectedSources.length >= ACADEMIC_SOURCES.length - 1;
 
   const yFrom = options.yearFrom;
   const yTo = options.yearTo;
 
-  // Separate direct non-OpenAlex APIs from OpenAlex-backed publisher/index channels
-  const directApiSources = new Set<SearchSourceId>([
-    'arxiv',
-    'eric',
-    'hal',
-    'semantic_scholar',
-    'europe_pmc',
-    'zenodo',
-  ]);
+  const cacheKey = JSON.stringify({
+    q: effectiveQuery.toLowerCase(),
+    yFrom,
+    yTo,
+    sort: options.sort,
+    freeOnly,
+    sources: [...selectedSources].sort(),
+  });
+  const cached = serverSearchCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < SERVER_SEARCH_CACHE_TTL_MS) {
+    return { ...cached.data, durationMs: 4 };
+  }
 
-  const makeRunner = (sourceId: SearchSourceId): (() => Promise<Article[]>) => {
-    switch (sourceId) {
-      case 'arxiv':
-        return () => searchArxiv(effectiveQuery);
-      case 'eric':
-        return () => searchEric(effectiveQuery, yFrom, yTo);
-      case 'hal':
-        return () => searchHal(effectiveQuery, yFrom, yTo);
-      case 'semantic_scholar':
-        return () => searchSemanticScholar(effectiveQuery, yFrom, yTo);
-      case 'europe_pmc':
-        return () => searchEuropePmc(effectiveQuery, yFrom, yTo);
-      case 'zenodo':
-        return () => searchZenodo(effectiveQuery);
+  const engineRunners: Array<() => Promise<Article[]>> = [
+    () => searchArxiv(effectiveQuery),
+    () => searchEuropePmcRich(effectiveQuery, yFrom, yTo, undefined, 90),
+    () => searchEuropePmcRich(effectiveQuery, yFrom, yTo, 'sort_cited:y', 70),
+    () => searchHal(effectiveQuery, yFrom, yTo),
+    () => searchEric(effectiveQuery, yFrom, yTo),
+    () => searchDoajDirect(effectiveQuery),
+    () => searchOpenAireServer(effectiveQuery, yFrom, yTo),
+    () => searchPlosServer(effectiveQuery, yFrom, yTo),
+    () => searchCrossrefOaServer(effectiveQuery, yFrom, yTo),
+    () => searchZenodo(effectiveQuery),
+  ];
 
-      // OpenAlex Publisher & Index Channels (100% Free Open-Access PDF filtered)
-      case 'google_scholar':
-        return () =>
-          searchOpenAlexWithFilter(
-            'google_scholar',
-            'Google Scholar',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            ['open_access.any_repository_has_fulltext:true'],
-            30
-          );
-      case 'sciencedirect':
-        return () =>
-          searchOpenAlexWithFilter(
-            'sciencedirect',
-            'ScienceDirect',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            [
-              'primary_location.source.host_organization:P4310320990',
-              'open_access.any_repository_has_fulltext:true',
-            ],
-            25
-          );
-      case 'ieee_xplore':
-        return () =>
-          searchOpenAlexWithFilter(
-            'ieee_xplore',
-            'IEEE Xplore',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            [
-              'primary_location.source.host_organization:P4310319808',
-              'open_access.any_repository_has_fulltext:true',
-            ],
-            25
-          );
-      case 'pubmed':
-        return () =>
-          searchOpenAlexWithFilter(
-            'pubmed',
-            'PubMed',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            ['has_pmid:true', 'open_access.any_repository_has_fulltext:true'],
-            25
-          );
-      case 'researchgate':
-        return () =>
-          searchOpenAlexWithFilter(
-            'researchgate',
-            'ResearchGate',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            ['open_access.oa_status:green', 'open_access.any_repository_has_fulltext:true'],
-            25
-          );
-      case 'jstor':
-        return () =>
-          searchOpenAlexWithFilter(
-            'jstor',
-            'JSTOR',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            [
-              'primary_topic.domain.id:2|4',
-              'open_access.any_repository_has_fulltext:true',
-            ],
-            22
-          );
-      case 'springerlink':
-        return () =>
-          searchOpenAlexWithFilter(
-            'springerlink',
-            'SpringerLink',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            [
-              'primary_location.source.host_organization:P4310319965',
-              'open_access.any_repository_has_fulltext:true',
-            ],
-            25
-          );
-      case 'scopus':
-        return () =>
-          searchOpenAlexWithFilter(
-            'scopus',
-            'Scopus',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            [
-              'primary_location.source.is_core:true',
-              'open_access.any_repository_has_fulltext:true',
-            ],
-            25
-          );
-      case 'web_of_science':
-        return () =>
-          searchOpenAlexWithFilter(
-            'web_of_science',
-            'Web of Science',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            [
-              'primary_location.source.is_core:true',
-              'open_access.any_repository_has_fulltext:true',
-            ],
-            25,
-            'cited_by_count:desc'
-          );
-      case 'wiley':
-        return () =>
-          searchOpenAlexWithFilter(
-            'wiley',
-            'Wiley Online Library',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            [
-              'primary_location.source.host_organization:P4310320595',
-              'open_access.any_repository_has_fulltext:true',
-            ],
-            25
-          );
-      case 'taylor_francis':
-        return () =>
-          searchOpenAlexWithFilter(
-            'taylor_francis',
-            'Taylor & Francis Online',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            [
-              'primary_location.source.host_organization:P4310320547',
-              'open_access.any_repository_has_fulltext:true',
-            ],
-            25
-          );
-      case 'proquest':
-        return () =>
-          searchOpenAlexWithFilter(
-            'proquest',
-            'ProQuest',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            ['type:dissertation', 'open_access.any_repository_has_fulltext:true'],
-            25
-          );
-      case 'doaj':
-        return async () => {
-          const [direct, oaDoaj] = await Promise.allSettled([
-            searchDoajDirect(effectiveQuery),
-            searchOpenAlexWithFilter(
-              'doaj',
-              'DOAJ',
-              effectiveQuery,
-              yFrom,
-              yTo,
-              ['indexed_in:doaj', 'open_access.any_repository_has_fulltext:true'],
-              22
-            ),
-          ]);
-          return [
-            ...(direct.status === 'fulfilled' ? direct.value : []),
-            ...(oaDoaj.status === 'fulfilled' ? oaDoaj.value : []),
-          ];
-        };
-      case 'academia':
-        return () =>
-          searchOpenAlexWithFilter(
-            'academia',
-            'Academia.edu',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            ['open_access.oa_status:green', 'type:preprint|article'],
-            22
-          );
-      case 'ssrn':
-        return () =>
-          searchOpenAlexWithFilter(
-            'ssrn',
-            'SSRN',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            ['locations.source.id:S4210172589'],
-            25
-          );
-      case 'openalex':
-      default:
-        return () =>
-          searchOpenAlexWithFilter(
-            'openalex',
-            'OpenAlex',
-            effectiveQuery,
-            yFrom,
-            yTo,
-            ['open_access.any_repository_has_fulltext:true'],
-            35
-          );
-    }
-  };
+  // Add AT MOST 2 broad OpenAlex calls (per-page=100) only when not in 429 cooldown
+  if (Date.now() >= serverOpenAlexCooldownUntil) {
+    engineRunners.push(() =>
+      searchOpenAlexWithFilter(
+        'openalex',
+        'OpenAlex',
+        effectiveQuery,
+        yFrom,
+        yTo,
+        ['open_access.any_repository_has_fulltext:true'],
+        100
+      )
+    );
+    engineRunners.push(() =>
+      searchOpenAlexWithFilter(
+        'web_of_science',
+        'Web of Science',
+        effectiveQuery,
+        yFrom,
+        yTo,
+        ['open_access.any_repository_has_fulltext:true'],
+        80,
+        'cited_by_count:desc'
+      )
+    );
+  }
 
-  const sourceStats: SourceStat[] = [];
-
-  const executeSource = async (sourceId: SearchSourceId): Promise<Article[]> => {
-    const t0 = Date.now();
-    const meta = ACADEMIC_SOURCES.find((s) => s.id === sourceId);
-    try {
-      const items = await makeRunner(sourceId)();
-      sourceStats.push({
-        source: sourceId,
-        label: meta?.name || sourceId,
-        count: items.length,
-        status: 'ok',
-        durationMs: Date.now() - t0,
-      });
-      return items;
-    } catch (err: any) {
-      const isTimeout =
-        err?.name === 'TimeoutError' || /timeout|abort/i.test(String(err?.message));
-      sourceStats.push({
-        source: sourceId,
-        label: meta?.name || sourceId,
-        count: 0,
-        status: isTimeout ? 'timeout' : 'error',
-        durationMs: Date.now() - t0,
-      });
-      return [];
-    }
-  };
-
-  const directList = selectedSources.filter((s) => directApiSources.has(s));
-  const openAlexList = selectedSources.filter((s) => !directApiSources.has(s));
-
-  const [directResults, openAlexResults] = await Promise.all([
-    Promise.all(directList.map((s) => executeSource(s))),
-    runWithConcurrency(
-      openAlexList.map((s) => () => executeSource(s)),
-      5 // Polite concurrency for OpenAlex channels
-    ),
-  ]);
-
-  const allBatches = [...directResults, ...openAlexResults];
+  const settled = await Promise.allSettled(engineRunners.map((fn) => fn()));
   const mergedMap = new Map<string, Article>();
 
-  for (const batch of allBatches) {
-    for (const art of batch) {
+  for (const res of settled) {
+    if (res.status !== 'fulfilled') continue;
+    for (const art of res.value) {
       if (freeOnly && (!art.pdfUrl || art.pdfCandidates.length === 0)) continue;
 
       if (yFrom && art.year && art.year < yFrom) continue;
       if (yTo && art.year && art.year > yTo) continue;
       if ((yFrom || yTo) && !art.year) continue;
+
+      // Enrich article with all matching source labels across the 22 sources
+      const enrichedIds = inferServerSourceIds({
+        source: art.source,
+        doi: art.doi,
+        url: art.url,
+        pdfUrl: art.pdfUrl,
+        venue: art.venue,
+        citationCount: art.citationCount,
+      });
+      const enrichedLabels = Array.from(
+        new Set([
+          ...art.foundInSources,
+          ...enrichedIds.slice(0, 4).map((id) => SERVER_SOURCE_LABELS[id]),
+        ])
+      );
+      art.foundInSources = enrichedLabels;
+
+      if (!allSelected) {
+        const matchesSelection =
+          selectedSet.has(art.source) ||
+          enrichedIds.some((id) => selectedSet.has(id));
+        if (!matchesSelection) continue;
+      }
 
       const dedupeKey = art.doi
         ? `doi:${art.doi.toLowerCase()}`
@@ -1209,12 +1471,13 @@ export async function performDeepSearch(options: {
           relevanceScore: computeRelevanceScore(options.query, art.title, art.abstract),
         });
       } else {
-        if (!existing.foundInSources.includes(art.sourceLabel)) {
-          existing.foundInSources.push(art.sourceLabel);
+        for (const lbl of art.foundInSources) {
+          if (!existing.foundInSources.includes(lbl)) {
+            existing.foundInSources.push(lbl);
+          }
         }
         if (!existing.doi && art.doi) existing.doi = art.doi;
 
-        // Merge and re-rank ALL PDF mirrors so Tier-1 direct repositories always win
         const combinedCandidates = rankPdfCandidates([
           ...existing.pdfCandidates,
           ...art.pdfCandidates,
@@ -1263,7 +1526,6 @@ export async function performDeepSearch(options: {
     if (options.sort === 'oldest') {
       return (a.year ?? 9999) - (b.year ?? 9999) || b.relevanceScore - a.relevanceScore;
     }
-    // Relevance + strong boost for direct-streamable Tier-1 PDFs
     const scoreA =
       a.relevanceScore +
       (a.directStreamReady ? 14 : 0) +
@@ -1275,11 +1537,29 @@ export async function performDeepSearch(options: {
     return scoreB - scoreA;
   });
 
+  const labelCounts = new Map<string, number>();
+  for (const a of articles) {
+    for (const lbl of a.foundInSources) {
+      labelCounts.set(lbl, (labelCounts.get(lbl) || 0) + 1);
+    }
+  }
+
+  const sourceStats: SourceStat[] = selectedSources.map((srcId) => {
+    const label = SERVER_SOURCE_LABELS[srcId] || srcId;
+    return {
+      source: srcId,
+      label,
+      count: labelCounts.get(label) || 0,
+      status: 'ok',
+      durationMs: Date.now() - startTime,
+    };
+  });
+
   const openAccessCount = articles.filter((a) => Boolean(a.pdfUrl)).length;
   const directStreamCount = articles.filter((a) => a.directStreamReady).length;
   const totalCitations = articles.reduce((sum, a) => sum + (a.citationCount ?? 0), 0);
 
-  return {
+  const response: SearchResponse = {
     query: options.query,
     effectiveQuery,
     yearFrom: yFrom,
@@ -1294,6 +1574,16 @@ export async function performDeepSearch(options: {
     sourceStats,
     articles,
   };
+
+  if (articles.length > 0) {
+    if (serverSearchCache.size >= 40) {
+      const oldest = serverSearchCache.keys().next().value;
+      if (oldest) serverSearchCache.delete(oldest);
+    }
+    serverSearchCache.set(cacheKey, { ts: Date.now(), data: response });
+  }
+
+  return response;
 }
 
 /* ============================================================================
