@@ -1,0 +1,47 @@
+{
+  "entities": {
+    "UserSession": {
+      "title": "UserSession",
+      "description": "Tracks the single active device session per authenticated user to enforce automatic logout on previous devices.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the session owner.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Authenticated user email address.",
+          "maxLength": 256
+        },
+        "activeSessionId": {
+          "type": "string",
+          "description": "Cryptographically random token identifying the currently authorized device.",
+          "minLength": 8,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]{8,128}$"
+        },
+        "deviceInfo": {
+          "type": "string",
+          "description": "Short browser/device label for session diagnostics.",
+          "maxLength": 180
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest login."
+        }
+      },
+      "required": ["uid", "activeSessionId", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/user_sessions/{userId}": {
+      "schema": { "$ref": "#/entities/UserSession" },
+      "description": "Single-device active session document keyed by Firebase Auth UID."
+    }
+  }
+}

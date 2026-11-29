@@ -6,6 +6,7 @@ import {
   Calendar,
   Filter,
   Loader2,
+  LogOut,
   Search,
   SlidersHorizontal,
   Trash2,
@@ -13,7 +14,9 @@ import {
 import { ArticleCard } from './components/ArticleCard';
 import { DoiExtractorPanel } from './components/DoiExtractorPanel';
 import { KnowledgeOrb3D } from './components/KnowledgeOrb3D';
+import { LoginGate } from './components/LoginGate';
 import { SourcesOverview } from './components/SourcesOverview';
+import { useAuth } from './contexts/AuthContext';
 import {
   ACADEMIC_SOURCES,
   Article,
@@ -43,6 +46,31 @@ const YEAR_PRESETS = [
 ];
 
 export default function App() {
+  const { status } = useAuth();
+
+  if (status === 'loading') {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen bg-[#070A12] text-slate-100 flex items-center justify-center p-6"
+      >
+        <div className="flex flex-col items-center gap-3 text-center">
+          <Loader2 className="w-7 h-7 text-cyan-400 animate-spin" />
+          <p className="text-sm text-slate-300 font-medium">جاري الدخول إلى مدار البحث...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (status !== 'authenticated') {
+    return <LoginGate />;
+  }
+
+  return <ResearchWorkspace />;
+}
+
+function ResearchWorkspace() {
+  const { user, logout } = useAuth();
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [mode, setMode] = useState<WorkspaceMode>('deep-search');
@@ -257,13 +285,22 @@ export default function App() {
             </a>
           </nav>
 
-          <div className="shrink-0">
+          <div className="shrink-0 flex items-center gap-2">
             <button
               type="button"
               onClick={focusNewSearch}
-              className="px-4 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 py-2 bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               بحث علمي جديد
+            </button>
+            <button
+              type="button"
+              onClick={() => void logout()}
+              title={user?.email ? `تسجيل الخروج (${user.email})` : 'تسجيل الخروج'}
+              className="px-3 py-2 border border-slate-700/90 bg-[#0C1220] hover:border-rose-500/60 hover:text-rose-200 text-slate-300 font-medium text-xs rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>خروج</span>
             </button>
           </div>
         </div>

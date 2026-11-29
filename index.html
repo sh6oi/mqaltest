@@ -117,7 +117,12 @@
             '.m-section{padding:40px 0;border-top:1px solid #1E293B}',
             '.m-footer{border-top:1px solid #1E293B;background:#060910;padding:22px 0;margin-top:auto;font-size:12px;color:#64748B}',
             '.m-err{margin-top:12px;padding:12px 14px;border-radius:8px;border:1px solid rgba(244,63,94,.45);background:rgba(136,19,55,.22);color:#FECDD3;font-size:13px}',
-            '.m-empty{padding:44px 20px;text-align:center;border:1px solid #1E293B;border-radius:12px;background:#0B101D;color:#94A3B8;font-size:14px}'
+            '.m-warn{margin-bottom:16px;padding:12px 14px;border-radius:10px;border:1px solid rgba(245,158,11,.45);background:rgba(120,53,15,.3);color:#FDE68A;font-size:12px;line-height:1.65}',
+            '.m-empty{padding:44px 20px;text-align:center;border:1px solid #1E293B;border-radius:12px;background:#0B101D;color:#94A3B8;font-size:14px}',
+            '.m-auth-wrap{min-height:100vh;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:32px 16px;background:radial-gradient(circle at 50% 0%,rgba(6,182,212,.16),transparent 52%),#070A12}',
+            '.m-auth-card{width:100%;max-width:430px;background:#0C1220;border:1px solid #1E293B;border-radius:16px;padding:28px;box-shadow:0 24px 60px rgba(0,0,0,.55)}',
+            '.m-ig-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:11px 14px;border-radius:8px;border:1px solid rgba(236,72,153,.45);background:rgba(236,72,153,.12);color:#FBCFE8;font-size:12px;font-weight:700;text-align:center;transition:background .15s}',
+            '.m-ig-btn:hover{background:rgba(236,72,153,.22);color:#FFF}'
           ].join('');
           document.head.appendChild(style);
 
@@ -242,7 +247,47 @@
           }
 
           // App State
+          var INSTAGRAM_URL = 'https://www.instagram.com/mojtabakr1.sc?jplx=ZjBkdGpraHR0M3cx';
+          var INSTAGRAM_HANDLE = '@mojtabakr1.sc';
+          var FB_CONFIG = {
+            apiKey: 'AIzaSyCgk6tQY9o8wG_mti70c8vA2M2ODSIlEfE',
+            authDomain: 'mqalll.firebaseapp.com',
+            projectId: 'mqalll',
+            storageBucket: 'mqalll.firebasestorage.app',
+            messagingSenderId: '690499269735',
+            appId: '1:690499269735:web:cda8f696e28f1757db90c2',
+            measurementId: 'G-HBMKM98R3B'
+          };
+          var SESSION_PREFIX = 'madar_active_session_';
+          var SESSION_HINT_KEY = 'madar_auth_hint';
+          var SID_TAG_PREFIX = 'sid:';
+          var SESSION_RE = /^[A-Za-z0-9_-]{8,128}$/;
+
+          var fb = {
+            readyPromise: null,
+            ready: false,
+            auth: null,
+            modAuth: null,
+            pollTimer: null,
+            focusCleanup: null,
+            manualLoginInFlight: false,
+            isChecking: false,
+            localSessionId: null
+          };
+
+          function hasAuthHint() {
+            try { return localStorage.getItem(SESSION_HINT_KEY) === '1'; } catch (e) { return false; }
+          }
+
           var state = {
+            authStatus: hasAuthHint() ? 'loading' : 'unauthenticated',
+            authUser: null,
+            authEmail: '',
+            authPassword: '',
+            authShowPass: false,
+            authBusy: false,
+            authError: null,
+            forcedLogoutMessage: null,
             mode: 'deep-search',
             query: '',
             yearFrom: '',
@@ -274,6 +319,277 @@
 
           function saveToStorage() {
             try { localStorage.setItem(SAVED_KEY, JSON.stringify(state.saved)); } catch (e) {}
+          }
+
+          function genSessionId() {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+              return window.crypto.randomUUID().replace(/[^A-Za-z0-9_-]/g, '');
+            }
+            var s = '';
+            for (var i = 0; i < 32; i++) s += Math.floor(Math.random() * 16).toString(16);
+            return s;
+          }
+
+          function readSess(uid) {
+            try {
+              var v = localStorage.getItem(SESSION_PREFIX + uid);
+              return v && SESSION_RE.test(v) ? v : null;
+            } catch (e) { return null; }
+          }
+
+          function writeSess(uid, sid) {
+            try {
+              localStorage.setItem(SESSION_PREFIX + uid, sid);
+              localStorage.setItem(SESSION_HINT_KEY, '1');
+            } catch (e) {}
+          }
+
+          function clearSess(uid) {
+            try {
+              if (uid) localStorage.removeItem(SESSION_PREFIX + uid);
+              localStorage.removeItem(SESSION_HINT_KEY);
+            } catch (e) {}
+          }
+
+          function extractRemoteSid(displayName) {
+            if (!displayName || displayName.indexOf(SID_TAG_PREFIX) !== 0) return null;
+            var sid = displayName.slice(SID_TAG_PREFIX.length);
+            return SESSION_RE.test(sid) ? sid : null;
+          }
+
+          function mapAuthErr(err) {
+            var code = err && err.code ? String(err.code) : '';
+            if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+              return 'البريد الإلكتروني أو كلمة المرور غير صحيحة. تأكد من البيانات وحاول مجدداً.';
+            }
+            if (code === 'auth/invalid-email') return 'صيغة البريد الإلكتروني غير صحيحة.';
+            if (code === 'auth/user-disabled') return 'تم تعطيل هذا الحساب. يرجى التواصل معنا عبر إنستغرام.';
+            if (code === 'auth/too-many-requests') return 'تم حظر المحاولات مؤقتاً بسبب كثرة المحاولات الخاطئة. انتظر قليلاً ثم أعد المحاولة.';
+            if (code === 'auth/network-request-failed') return 'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مجدداً.';
+            if (code === 'auth/operation-not-allowed') return 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل في إعدادات Firebase Authentication.';
+            if (code === 'auth/unauthorized-domain') return 'هذا النطاق غير مضاف في Authorized Domains داخل إعدادات Firebase Authentication.';
+            return (err && err.message) ? ('تعذر تسجيل الدخول: ' + err.message) : 'تعذر تسجيل الدخول حالياً.';
+          }
+
+          function stopSessWatcher() {
+            if (fb.pollTimer !== null) {
+              clearInterval(fb.pollTimer);
+              fb.pollTimer = null;
+            }
+            if (fb.focusCleanup) {
+              try { fb.focusCleanup(); } catch (e) {}
+              fb.focusCleanup = null;
+            }
+          }
+
+          async function forceDeviceLogout(uid, reason) {
+            stopSessWatcher();
+            fb.localSessionId = null;
+            clearSess(uid);
+            state.forcedLogoutMessage = reason;
+            state.authUser = null;
+            state.authStatus = 'unauthenticated';
+            render();
+            if (fb.auth && fb.modAuth) {
+              try { await fb.modAuth.signOut(fb.auth); } catch (e) {}
+            }
+          }
+
+          async function checkRemoteAuthSession(uid, expectedSid) {
+            if (fb.isChecking || fb.manualLoginInFlight || !fb.auth) return;
+            var cur = fb.auth.currentUser;
+            if (!cur || cur.uid !== uid) return;
+            fb.isChecking = true;
+            try {
+              await cur.reload();
+              var ref = fb.auth.currentUser;
+              if (!ref || ref.uid !== uid) return;
+              var remoteSid = extractRemoteSid(ref.displayName);
+              var mySid = fb.localSessionId || readSess(uid) || expectedSid;
+              if (remoteSid && mySid && remoteSid !== mySid) {
+                await forceDeviceLogout(uid, 'تم تسجيل الخروج تلقائياً من هذا الجهاز لأنه تم تسجيل الدخول بنفس الإيميل من جهاز آخر.');
+              }
+            } catch (e) {
+              // Ignore transient offline hiccup
+            } finally {
+              fb.isChecking = false;
+            }
+          }
+
+          function startSessWatcher(uid, sid) {
+            stopSessWatcher();
+            fb.localSessionId = sid;
+            fb.pollTimer = setInterval(function () {
+              if (document.visibilityState === 'visible') {
+                checkRemoteAuthSession(uid, sid);
+              }
+            }, 7000);
+            var onActive = function () {
+              if (document.visibilityState === 'visible') {
+                checkRemoteAuthSession(uid, sid);
+              }
+            };
+            window.addEventListener('focus', onActive);
+            document.addEventListener('visibilitychange', onActive);
+            fb.focusCleanup = function () {
+              window.removeEventListener('focus', onActive);
+              document.removeEventListener('visibilitychange', onActive);
+            };
+          }
+
+          function initStandaloneFirebase() {
+            if (fb.readyPromise) return fb.readyPromise;
+            fb.readyPromise = (async function () {
+              try {
+                var results = await Promise.all([
+                  import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
+                  import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js')
+                ]);
+                var modApp = results[0];
+                fb.modAuth = results[1];
+
+                var app = modApp.initializeApp(FB_CONFIG);
+                fb.auth = fb.modAuth.getAuth(app);
+                fb.ready = true;
+
+                import('https://www.gstatic.com/firebasejs/13.4.0/firebase-analytics.js')
+                  .then(function (modAn) {
+                    if (modAn && modAn.isSupported) {
+                      modAn.isSupported().then(function (ok) { if (ok) modAn.getAnalytics(app); }).catch(function () {});
+                    }
+                  })
+                  .catch(function () {});
+
+                fb.modAuth.onAuthStateChanged(fb.auth, function (user) {
+                  if (fb.manualLoginInFlight) return;
+                  if (!user) {
+                    stopSessWatcher();
+                    fb.localSessionId = null;
+                    clearSess();
+                    state.authUser = null;
+                    if (state.authStatus !== 'unauthenticated') {
+                      state.authStatus = 'unauthenticated';
+                      render();
+                    }
+                    return;
+                  }
+
+                  var uid = user.uid;
+                  var localSid = readSess(uid);
+                  var cachedRemote = extractRemoteSid(user.displayName);
+
+                  if (cachedRemote && (!localSid || cachedRemote !== localSid)) {
+                    forceDeviceLogout(uid, 'تم تسجيل الخروج من هذا الجهاز لأنه تم تسجيل الدخول بنفس الإيميل من جهاز آخر.');
+                    return;
+                  }
+
+                  if (!localSid) {
+                    localSid = genSessionId();
+                    writeSess(uid, localSid);
+                  }
+
+                  var confirmedSid = localSid;
+                  fb.localSessionId = confirmedSid;
+                  state.authUser = user;
+                  state.forcedLogoutMessage = null;
+                  state.authStatus = 'authenticated';
+                  sync3DNodes();
+                  render();
+
+                  // Non-blocking background verification & single-device sync
+                  (async function () {
+                    try {
+                      await user.reload();
+                      var ref = fb.auth.currentUser;
+                      if (!ref || ref.uid !== uid) return;
+                      var remoteSid = extractRemoteSid(ref.displayName);
+                      if (remoteSid && remoteSid !== confirmedSid) {
+                        await forceDeviceLogout(uid, 'تم تسجيل الخروج من هذا الجهاز لأنه تم تسجيل الدخول بنفس الإيميل من جهاز آخر.');
+                        return;
+                      }
+                      if (!remoteSid) {
+                        await fb.modAuth.updateProfile(ref, { displayName: SID_TAG_PREFIX + confirmedSid });
+                      }
+                    } catch (e) {}
+                    if (fb.localSessionId === confirmedSid) {
+                      startSessWatcher(uid, confirmedSid);
+                    }
+                  })();
+                });
+              } catch (err) {
+                state.authStatus = 'unauthenticated';
+                state.authError = 'تعذر تحميل مكتبة Firebase. تحقق من اتصالك بالإنترنت وأعد تحميل الصفحة.';
+                render();
+              }
+            })();
+            return fb.readyPromise;
+          }
+
+          async function runStandaloneLogin() {
+            var em = state.authEmail.trim();
+            var pw = state.authPassword;
+            if (!em || !pw) {
+              state.authError = 'يرجى إدخال البريد الإلكتروني وكلمة المرور.';
+              render();
+              return;
+            }
+            state.authBusy = true;
+            state.authError = null;
+            state.forcedLogoutMessage = null;
+            fb.manualLoginInFlight = true;
+            stopSessWatcher();
+            render();
+
+            try {
+              if (!fb.ready) {
+                await initStandaloneFirebase();
+              }
+              if (!fb.auth || !fb.modAuth) {
+                throw new Error('تعذر تهيئة Firebase Authentication.');
+              }
+              var cred = await fb.modAuth.signInWithEmailAndPassword(fb.auth, em, pw);
+              var uid = cred.user.uid;
+              var sid = genSessionId();
+              writeSess(uid, sid);
+              fb.localSessionId = sid;
+
+              // Enter workspace IMMEDIATELY right after Auth succeeds
+              state.authUser = cred.user;
+              state.authPassword = '';
+              state.authStatus = 'authenticated';
+              sync3DNodes();
+
+              // Stamp active session ID on Auth profile in background so Device 1 signs out automatically
+              (async function () {
+                try {
+                  await fb.modAuth.updateProfile(cred.user, { displayName: SID_TAG_PREFIX + sid });
+                } catch (e) {}
+                if (fb.localSessionId === sid) {
+                  startSessWatcher(uid, sid);
+                }
+              })();
+            } catch (err) {
+              state.authError = mapAuthErr(err);
+              state.authStatus = 'unauthenticated';
+            } finally {
+              state.authBusy = false;
+              fb.manualLoginInFlight = false;
+              render();
+            }
+          }
+
+          async function runStandaloneLogout() {
+            var uid = state.authUser && state.authUser.uid;
+            stopSessWatcher();
+            fb.localSessionId = null;
+            clearSess(uid);
+            state.authUser = null;
+            state.forcedLogoutMessage = null;
+            state.authStatus = 'unauthenticated';
+            render();
+            if (fb.auth && fb.modAuth) {
+              try { await fb.modAuth.signOut(fb.auth); } catch (e) {}
+            }
           }
 
           function mapOpenAlex(items, srcId, srcLabel) {
@@ -858,6 +1174,83 @@
           function render() {
             var root = document.getElementById('root');
             if (!root) return;
+
+            if (state.authStatus === 'loading') {
+              root.innerHTML =
+                '<div class="m-auth-wrap" style="justify-content:center">' +
+                  '<div style="text-align:center">' +
+                    '<div class="m-brand m-display" style="font-size:26px;margin-bottom:10px">مدار البحث</div>' +
+                    '<div style="font-size:14px;color:#94A3B8">جاري الدخول إلى مدار البحث...</div>' +
+                  '</div>' +
+                '</div>';
+              return;
+            }
+
+            if (state.authStatus !== 'authenticated') {
+              var aHtml = '<div class="m-auth-wrap">';
+              aHtml += '<header style="text-align:center;margin-top:8px">' +
+                '<div class="m-display" style="font-size:28px;font-weight:800;color:#F8FAFC">مدار البحث</div>' +
+                '<p style="margin:6px 0 0;font-size:13px;color:#94A3B8">محرك البحث العلمي العميق وتحميل المقالات المجانية بصيغة PDF</p>' +
+              '</header>';
+
+              aHtml += '<main class="m-auth-card" style="margin:24px 0">';
+              aHtml += '<h1 class="m-display" style="margin:0;font-size:20px;font-weight:800;color:#F8FAFC">تسجيل الدخول إلى المنصة</h1>';
+              aHtml += '<p style="margin:6px 0 20px;font-size:12px;color:#94A3B8;line-height:1.65">أدخل البريد الإلكتروني وكلمة المرور المخصّصين لحسابك للوصول إلى محركات البحث العلمية الـ 22.</p>';
+
+              if (state.forcedLogoutMessage) {
+                aHtml += '<div class="m-warn">' + esc(state.forcedLogoutMessage) + '</div>';
+              }
+              if (state.authError) {
+                aHtml += '<div class="m-err" style="margin:0 0 16px">' + esc(state.authError) + '</div>';
+              }
+
+              aHtml += '<form id="auth-login-form" style="display:flex;flex-direction:column;gap:14px">';
+              aHtml += '<div>' +
+                '<label for="auth-email" style="display:block;font-size:12px;font-weight:600;color:#CBD5E1;margin-bottom:6px">البريد الإلكتروني</label>' +
+                '<input id="auth-email" type="email" dir="ltr" required autocomplete="email" class="m-input" style="text-align:left" value="' + esc(state.authEmail) + '" placeholder="name@example.com" />' +
+              '</div>';
+              aHtml += '<div>' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+                  '<label for="auth-pass" style="font-size:12px;font-weight:600;color:#CBD5E1">كلمة المرور</label>' +
+                  '<button type="button" id="auth-toggle-pass" style="background:none;border:none;color:#67E8F9;font-size:11px;cursor:pointer">' + (state.authShowPass ? 'إخفاء' : 'إظهار') + '</button>' +
+                '</div>' +
+                '<input id="auth-pass" type="' + (state.authShowPass ? 'text' : 'password') + '" dir="ltr" required autocomplete="current-password" class="m-input" style="text-align:left" value="' + esc(state.authPassword) + '" placeholder="••••••••" />' +
+              '</div>';
+              aHtml += '<button type="submit" class="m-btn-primary" style="width:100%;padding:12px" ' + (state.authBusy ? 'disabled' : '') + '>' +
+                (state.authBusy ? 'جاري التحقق من الحساب...' : 'تسجيل الدخول') +
+              '</button>';
+              aHtml += '</form>';
+
+              aHtml += '<div style="margin-top:22px;padding-top:18px;border-top:1px solid #1E293B">' +
+                '<div style="font-size:12px;color:#CBD5E1;line-height:1.7;margin-bottom:12px">' +
+                  '<strong style="color:#F8FAFC;display:block;margin-bottom:4px">لا يوجد إنشاء حساب مباشر من الموقع</strong>' +
+                  'لا يمكن لأي شخص الحصول على إيميل وكلمة مرور إلا بالتواصل معنا عبر حساب إنستغرام الرسمي.' +
+                '</div>' +
+                '<a href="' + esc(INSTAGRAM_URL) + '" target="_blank" rel="noopener noreferrer" class="m-ig-btn">' +
+                  '<span>تواصل عبر إنستغرام للحصول على حساب</span>' +
+                  '<span dir="ltr" class="m-mono">' + esc(INSTAGRAM_HANDLE) + ' ↗</span>' +
+                '</a>' +
+                '<div style="margin-top:12px;font-size:11px;color:#64748B;line-height:1.6">' +
+                  'حماية الجهاز الواحد مفعّلة: عند تسجيل الدخول بنفس الإيميل من جهاز آخر سيتم تسجيل الخروج تلقائياً من الجهاز الأول.' +
+                '</div>' +
+              '</div>';
+
+              aHtml += '</main>';
+              aHtml += '<footer style="font-size:12px;color:#475569">مدار البحث — بوابة دخول محمية عبر Firebase</footer>';
+              aHtml += '</div>';
+
+              root.innerHTML = aHtml;
+              var emEl = document.getElementById('auth-email');
+              if (emEl) emEl.addEventListener('input', function (e) { state.authEmail = e.target.value; });
+              var pwEl = document.getElementById('auth-pass');
+              if (pwEl) pwEl.addEventListener('input', function (e) { state.authPassword = e.target.value; });
+              var tgEl = document.getElementById('auth-toggle-pass');
+              if (tgEl) tgEl.addEventListener('click', function () { state.authShowPass = !state.authShowPass; render(); });
+              var lgForm = document.getElementById('auth-login-form');
+              if (lgForm) lgForm.addEventListener('submit', function (e) { e.preventDefault(); runStandaloneLogin(); });
+              return;
+            }
+
             var filtered = getFiltered();
             var displayed = filtered.slice(0, state.visibleCount);
             var savedSet = {};
@@ -873,7 +1266,10 @@
                 '<a href="#sources">المصادر العلمية (' + SOURCES.length + ')</a>' +
                 '<a href="#saved">المكتبة المحفوظة (' + state.saved.length + ')</a>' +
               '</nav>' +
-              '<button type="button" class="m-btn-primary" id="btn-new-search">بحث علمي جديد</button>' +
+              '<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">' +
+                '<button type="button" class="m-btn-primary" id="btn-new-search">بحث علمي جديد</button>' +
+                '<button type="button" class="m-btn-ghost" id="btn-logout" title="' + esc(state.authUser && state.authUser.email ? state.authUser.email : 'تسجيل الخروج') + '">خروج</button>' +
+              '</div>' +
             '</div></header>';
 
             html += '<main id="top" class="m-container">';
@@ -1182,10 +1578,13 @@
                 render();
               });
             });
+            var bLogout = document.getElementById('btn-logout');
+            if (bLogout) bLogout.addEventListener('click', function () { runStandaloneLogout(); });
           }
 
           sync3DNodes();
           render();
+          initStandaloneFirebase();
         }
 
         var entry = document.getElementById('vite-entry');

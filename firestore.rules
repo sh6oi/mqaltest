@@ -1,0 +1,41 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidUserSession(userId) {
+      let data = request.resource.data;
+      return data.keys().hasOnly(['uid', 'email', 'activeSessionId', 'deviceInfo', 'updatedAt'])
+        && data.keys().hasAll(['uid', 'activeSessionId', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.activeSessionId is string
+        && data.activeSessionId.size() >= 8
+        && data.activeSessionId.size() <= 128
+        && data.activeSessionId.matches('^[A-Za-z0-9_-]{8,128}$')
+        && (!('email' in data) || (data.email is string && data.email.size() <= 256))
+        && (!('deviceInfo' in data) || (data.deviceInfo is string && data.deviceInfo.size() <= 180))
+        && data.updatedAt is timestamp;
+    }
+
+    match /user_sessions/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update: if isOwner(userId) && isValidUserSession(userId);
+      allow delete: if isOwner(userId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
