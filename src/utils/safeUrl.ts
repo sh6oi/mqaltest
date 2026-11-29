@@ -40,15 +40,34 @@ function formatFilename(hint: string): string {
   return cleanName.toLowerCase().endsWith('.pdf') ? cleanName : `${cleanName}.pdf`;
 }
 
+function triggerAnchorDownload(href: string, filename: string, openBlank = false) {
+  const link = document.createElement('a');
+  link.href = href;
+  if (!openBlank) {
+    link.download = filename;
+  } else {
+    link.target = '_blank';
+  }
+  link.rel = 'noopener noreferrer';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
 /**
- * Downloads a PDF directly through our backend multi-mirror proxy as a Blob
- * without navigating away from the page.
+ * Downloads a PDF directly through our backend multi-mirror proxy as a Blob,
+ * and seamlessly falls back to direct browser PDF download when deployed on
+ * static hosting such as GitHub Pages.
  */
 export async function downloadPdfDirectly(
   options: DirectDownloadOptions
 ): Promise<DirectDownloadResult> {
+  const filename = formatFilename(options.filenameHint);
+  const safePrimary = getSafeExternalUrl(options.pdfUrl);
+
   try {
-    const response = await fetch('/api/download-pdf', {
+    const response = await fetch('./api/download-pdf', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -59,70 +78,74 @@ export async function downloadPdfDirectly(
       }),
     });
 
-    if (!response.ok) {
-      let errMsg = 'هذه المقالة غير مجانية (مدفوعة) ولا يمكن تحميلها بشكل مباشر.';
-      let paid = true;
-      let browserDirectUrl: string | null = null;
-      try {
-        const data = await response.json();
-        if (data?.error) errMsg = data.error;
-        if (typeof data?.paid === 'boolean') paid = data.paid;
-        if (data?.reason === 'browser_direct' && data?.browserDirectUrl) {
-          browserDirectUrl = getSafeExternalUrl(data.browserDirectUrl);
-          paid = false;
-        }
-      } catch {
-        // ignore JSON parse failure
-      }
-      return { ok: false, paid, browserDirectUrl, message: errMsg };
-    }
-
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
-    if (!contentType.includes('pdf') && !contentType.includes('octet-stream')) {
+
+    // Case 1: Backend server returned genuine PDF binary stream
+    if (response.ok && (contentType.includes('pdf') || contentType.includes('octet-stream'))) {
+      const arrayBuffer = await response.arrayBuffer();
+      if (arrayBuffer.byteLength >= 1024) {
+        const blob = new Blob([arrayBuffer], { type: 'application/pdf' });
+        const blobUrl = URL.createObjectURL(blob);
+        triggerAnchorDownload(blobUrl, filename, false);
+        const sizeMb = (arrayBuffer.byteLength / (1024 * 1024)).toFixed(2);
+        return {
+          ok: true,
+          blobUrl,
+          filename,
+          byteSize: arrayBuffer.byteLength,
+          message: `تم جلب وتحميل ملف PDF مباشرة (${sizeMb} MB).`,
+        };
+      }
+    }
+
+    // Case 2: Backend responded with structured JSON (e.g., Cloudflare browser_direct or paid)
+    if (contentType.includes('application/json')) {
+      const data = await response.json();
+      if (data?.reason === 'browser_direct' && data?.browserDirectUrl) {
+        const safeDirect = getSafeExternalUrl(data.browserDirectUrl);
+        return {
+          ok: false,
+          paid: false,
+          browserDirectUrl: safeDirect,
+          message:
+            data.error ||
+            'خادم الناشر يطلب التحميل عبر متصفحك مباشرة — اضغط زر التحميل المباشر أدناه.',
+        };
+      }
       return {
         ok: false,
-        paid: true,
-        message: 'المصدر لم يُرجع ملف PDF صالح للتحميل المباشر.',
+        paid: data?.paid !== false,
+        message:
+          data?.error || 'هذه المقالة غير مجانية (مدفوعة) ولا يمكن تحميلها بشكل مباشر.',
       };
     }
 
-    const arrayBuffer = await response.arrayBuffer();
-    if (arrayBuffer.byteLength < 1024) {
+    // Case 3: Static hosting (e.g., GitHub Pages returned 404/405 HTML for ./api/download-pdf)
+    if (safePrimary) {
+      triggerAnchorDownload(safePrimary, filename, true);
       return {
         ok: false,
-        paid: true,
-        message: 'الملف المستلم فارغ أو محمي ولا يمكن حفظه كملف PDF.',
+        paid: false,
+        browserDirectUrl: safePrimary,
+        message:
+          'تم فتح رابط PDF المباشر في المتصفح (وضع الاستضافة الثابتة) — يمكنك أيضاً الضغط على زر التحميل أدناه.',
       };
     }
-
-    const blob = new Blob([arrayBuffer], { type: 'application/pdf' });
-    const filename = formatFilename(options.filenameHint);
-    const blobUrl = URL.createObjectURL(blob);
-
-    // Trigger immediate browser file download
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = filename;
-    link.rel = 'noopener noreferrer';
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    const sizeMb = (arrayBuffer.byteLength / (1024 * 1024)).toFixed(2);
-    return {
-      ok: true,
-      blobUrl,
-      filename,
-      byteSize: arrayBuffer.byteLength,
-      message: `تم جلب وتحميل ملف PDF مباشرة (${sizeMb} MB).`,
-    };
   } catch {
-    return {
-      ok: false,
-      paid: false,
-      browserDirectUrl: getSafeExternalUrl(options.pdfUrl),
-      message: 'تعذر إكمال التحميل عبر الخادم. يمكنك التحميل المباشر من المتصفح أدناه.',
-    };
+    if (safePrimary) {
+      triggerAnchorDownload(safePrimary, filename, true);
+      return {
+        ok: false,
+        paid: false,
+        browserDirectUrl: safePrimary,
+        message: 'تم توجيه التحميل مباشرة عبر المتصفح — اضغط زر التحميل أدناه إذا لم يبدأ تلقائياً.',
+      };
+    }
   }
+
+  return {
+    ok: false,
+    paid: true,
+    message: 'تعذر تحميل ملف PDF مباشرة من المصدر حالياً.',
+  };
 }

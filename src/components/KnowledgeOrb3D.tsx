@@ -101,6 +101,7 @@ export const KnowledgeOrb3D: React.FC<KnowledgeOrb3DProps> = ({
   const [isPaused, setIsPaused] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [hoveredArticle, setHoveredArticle] = useState<Article | null>(null);
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
 
   articlesRef.current = articles;
   selectedIdRef.current = selectedArticleId;
@@ -127,10 +128,16 @@ export const KnowledgeOrb3D: React.FC<KnowledgeOrb3DProps> = ({
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
     camera.position.set(0, 3.2, 8.8);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch {
+      setWebglUnavailable(true);
+      return;
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -616,7 +623,14 @@ export const KnowledgeOrb3D: React.FC<KnowledgeOrb3DProps> = ({
 
       {/* Dedicated WebGL Mount Container */}
       <div className="relative flex-1 w-full min-h-[340px]">
-        <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+        {webglUnavailable ? (
+          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-xs text-slate-400">
+            <p className="text-slate-200 font-medium">العرض ثلاثي الأبعاد غير مدعوم في هذا المتصفح</p>
+            <p className="mt-1">يمكنك استخدام جميع أدوات البحث وتحميل ملفات PDF بشكل طبيعي.</p>
+          </div>
+        ) : (
+          <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+        )}
 
         {/* Hovered Node Readout (bottom-right above dock, solid surface) */}
         {hoveredArticle && (

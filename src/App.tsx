@@ -20,6 +20,7 @@ import {
   SearchResponse,
   SearchSourceId,
 } from './types/research';
+import { searchArticlesClient } from './services/researchClient';
 
 type WorkspaceMode = 'deep-search' | 'doi-extractor';
 type SortMode = 'relevance' | 'citations' | 'newest' | 'oldest';
@@ -132,25 +133,21 @@ export default function App() {
     setSelectedArticleId(null);
 
     try {
-      const params = new URLSearchParams({
-        q: targetQuery,
-        sources: selectedSources.join(','),
+      const data = await searchArticlesClient({
+        query: targetQuery,
+        yearFrom: yearFrom.trim() ? Number(yearFrom.trim()) : null,
+        yearTo: yearTo.trim() ? Number(yearTo.trim()) : null,
+        sources: selectedSources,
         sort: sortMode,
       });
-      if (yearFrom.trim()) params.set('yearFrom', yearFrom.trim());
-      if (yearTo.trim()) params.set('yearTo', yearTo.trim());
-
-      const res = await fetch(`/api/search?${params.toString()}`);
-      const data = await res.json();
-
-      if (!res.ok) {
-        setSearchError(data?.error || 'حدث خطأ أثناء البحث العميق.');
-        setSearchResponse(null);
-      } else {
-        setSearchResponse(data as SearchResponse);
-      }
-    } catch {
-      setSearchError('تعذر الاتصال بالخادم لتنفيذ البحث. تحقق من الاتصال وحاول مجدداً.');
+      setSearchResponse(data);
+    } catch (err: any) {
+      setSearchError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'تعذر تنفيذ البحث حالياً. تحقق من الاتصال وحاول مجدداً.'
+      );
+      setSearchResponse(null);
     } finally {
       setIsSearching(false);
     }

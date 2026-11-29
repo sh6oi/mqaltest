@@ -10,6 +10,7 @@ import {
   Search,
 } from 'lucide-react';
 import { DoiExtractResponse } from '../types/research';
+import { extractDoiClient } from '../services/researchClient';
 import { downloadPdfDirectly, getSafeExternalUrl } from '../utils/safeUrl';
 
 const SAMPLE_LINKS = [
@@ -61,20 +62,14 @@ export const DoiExtractorPanel: React.FC = () => {
     setDownloadFeedback(null);
 
     try {
-      const res = await fetch('/api/extract-doi', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: target }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data?.error || 'تعذر تحليل الرابط المدخل.');
-        setResult(null);
-      } else {
-        setResult(data as DoiExtractResponse);
-      }
-    } catch {
-      setError('حدث خطأ في الاتصال بالخادم أثناء استخراج معرف DOI.');
+      const data = await extractDoiClient(target);
+      setResult(data);
+    } catch (err: any) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'حدث خطأ أثناء استخراج معرف DOI.'
+      );
       setResult(null);
     } finally {
       setLoading(false);
