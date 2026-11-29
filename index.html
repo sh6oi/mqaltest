@@ -1,17 +1,17 @@
 <!doctype html>
-<html lang="ar" dir="rtl" class="dark">
+<html lang="ar" dir="rtl" class="dark" style="background-color: #070A12; color: #F1F5F9;">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>مدار البحث — محرك البحث العلمي العميق وتحميل PDF</title>
     <meta
       name="description"
-      content="منصة بحث أكاديمي عميقة تستخرج المقالات العلمية من 8 محركات بحث عالمية مع استخراج DOI وتحميل ملفات PDF المفتوحة مباشرة وواجهة تفاعلية ثلاثية الأبعاد."
+      content="منصة بحث أكاديمي عميقة تستخرج المقالات المجانية من 22 مصدراً علمياً عالمياً مع استخراج DOI وتحميل ملفات PDF مباشرة وواجهة تفاعلية ثلاثية الأبعاد."
     />
     <meta property="og:title" content="مدار البحث — محرك البحث العلمي العميق وتحميل PDF" />
     <meta
       property="og:description"
-      content="منصة بحث أكاديمي عميقة تستخرج المقالات العلمية من 8 محركات بحث عالمية مع استخراج DOI وتحميل ملفات PDF المفتوحة مباشرة وواجهة تفاعلية ثلاثية الأبعاد."
+      content="منصة بحث أكاديمي عميقة تستخرج المقالات المجانية من 22 مصدراً علمياً عالمياً مع استخراج DOI وتحميل ملفات PDF مباشرة وواجهة تفاعلية ثلاثية الأبعاد."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -22,8 +22,39 @@
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#070A12] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100">
+  <body
+    class="bg-[#070A12] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100"
+    style="margin: 0; background-color: #070A12; color: #F1F5F9;"
+  >
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+    <script id="vite-entry" type="module" src="/src/main.tsx"></script>
+    <script>
+      (function () {
+        var fallbackLoaded = false;
+        function loadStaticGhPagesBundle() {
+          if (fallbackLoaded || window.__MADAR_APP_MOUNTED__) return;
+          fallbackLoaded = true;
+          var css = document.createElement('link');
+          css.rel = 'stylesheet';
+          css.href = './gh-pages/app.css';
+          document.head.appendChild(css);
+
+          var script = document.createElement('script');
+          script.type = 'module';
+          script.src = './gh-pages/app.js';
+          document.body.appendChild(script);
+        }
+
+        var entry = document.getElementById('vite-entry');
+        if (entry) {
+          entry.addEventListener('error', loadStaticGhPagesBundle);
+        }
+        window.setTimeout(function () {
+          if (!window.__MADAR_APP_MOUNTED__) {
+            loadStaticGhPagesBundle();
+          }
+        }, 1200);
+      })();
+    </script>
   </body>
 </html>
