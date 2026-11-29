@@ -8,6 +8,11 @@ import {
   SourceStat,
 } from '../types/research.js';
 import { safeFetch } from './urlSafety.js';
+import {
+  buildEngineFieldQueries,
+  evaluateArticleMatch,
+  extractQueryProfile,
+} from '../utils/keywordMatcher.js';
 
 const POLITE_EMAIL = 'academic-search@madar-al-bahth.org';
 const USER_AGENT = `MadarAlBahth/1.0 (mailto:${POLITE_EMAIL})`;
@@ -405,18 +410,18 @@ async function searchOpenAlexWithFilter(
 /* ============================================================================
  * Direct Native Open-Access APIs (arXiv, ERIC, HAL, DOAJ, Zenodo, Europe PMC, S2)
  * ==========================================================================*/
-async function searchArxiv(query: string): Promise<Article[]> {
+async function searchArxiv(searchQueryExpr: string, maxResults = 45): Promise<Article[]> {
   const params = new URLSearchParams({
-    search_query: `all:${query}`,
+    search_query: searchQueryExpr,
     start: '0',
-    max_results: '30',
+    max_results: String(maxResults),
     sortBy: 'relevance',
     sortOrder: 'descending',
   });
 
   const res = await fetch(`https://export.arxiv.org/api/query?${params.toString()}`, {
     headers: { 'User-Agent': USER_AGENT },
-    signal: AbortSignal.timeout(9000),
+    signal: AbortSignal.timeout(9500),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const xml = await res.text();
@@ -475,19 +480,19 @@ async function searchArxiv(query: string): Promise<Article[]> {
 }
 
 async function searchEric(
-  query: string,
+  searchExprRaw: string,
   yearFrom: number | null,
   yearTo: number | null
 ): Promise<Article[]> {
   // Fetch ERIC ED documents (which have guaranteed direct PDFs at files.eric.ed.gov/fulltext/{id}.pdf)
-  let searchExpr = `(${query}) AND id:ED*`;
+  let searchExpr = searchExprRaw.includes('id:ED*') ? searchExprRaw : `(${searchExprRaw}) AND id:ED*`;
   if (yearFrom || yearTo) {
     searchExpr += ` AND publicationdateyear:[${yearFrom || 1966} TO ${yearTo || 2026}]`;
   }
   const params = new URLSearchParams({
     search: searchExpr,
     format: 'json',
-    rows: '25',
+    rows: '60',
   });
 
   const data = await fetchJsonWithTimeout(
@@ -537,13 +542,14 @@ async function searchEric(
 }
 
 async function searchHal(
-  query: string,
+  queryExpr: string,
   yearFrom: number | null,
-  yearTo: number | null
+  yearTo: number | null,
+  rows = 80
 ): Promise<Article[]> {
   const params = new URLSearchParams({
-    q: query,
-    rows: '25',
+    q: queryExpr,
+    rows: String(rows),
     wt: 'json',
     fl: 'docid,title_s,authFullName_s,producedDateY_i,producedDate_s,doiId_s,uri_s,fileMain_s,journalTitle_s,abstract_s',
   });
@@ -753,11 +759,11 @@ async function searchEuropePmc(
     .filter((a: Article | null): a is Article => a !== null);
 }
 
-async function searchDoajDirect(query: string): Promise<Article[]> {
+async function searchDoajDirect(query: string, pageSize = 80): Promise<Article[]> {
   const encoded = encodeURIComponent(query);
   const data = await fetchJsonWithTimeout(
-    `https://doaj.org/api/search/articles/${encoded}?pageSize=25`,
-    9000
+    `https://doaj.org/api/search/articles/${encoded}?pageSize=${pageSize}`,
+    10500
   );
   const results = Array.isArray(data?.results) ? data.results : [];
 
@@ -774,18 +780,17 @@ async function searchDoajDirect(query: string): Promise<Article[]> {
       const year = bib?.year ? Number(bib.year) : null;
 
       const links = Array.isArray(bib?.link) ? bib.link : [];
-      const pdfLinks = links
-        .filter(
-          (l: any) =>
-            l?.content_type?.toLowerCase().includes('pdf') ||
-            (typeof l?.url === 'string' && /\.pdf(\?|$)|\/pdf\//i.test(l.url))
-        )
-        .map((l: any) => l.url);
-
-      if (doi && /^10\.1371\/journal\./i.test(doi)) {
-        pdfLinks.push(
-          `https://journals.plos.org/plosone/article/file?id=${encodeURIComponent(doi)}&type=printable`
-        );
+      const pdfLinks: Array<string | null> = [...deriveServerOaPdfs(doi, null)];
+      for (const l of links) {
+        if (!l?.url) continue;
+        if (
+          l?.content_type?.toLowerCase().includes('pdf') ||
+          (typeof l?.url === 'string' && /\.pdf(\?|$)|\/pdf\//i.test(l.url))
+        ) {
+          pdfLinks.push(l.url);
+        } else {
+          pdfLinks.push(...deriveServerOaPdfs(doi, l.url));
+        }
       }
 
       const pdfCandidates = rankPdfCandidates(pdfLinks);
@@ -1025,13 +1030,13 @@ function inferServerSourceIds(art: {
 }
 
 async function searchEuropePmcRich(
-  query: string,
+  queryExpr: string,
   yFrom: number | null,
   yTo: number | null,
   sortClause?: string,
-  pageSize = 85
+  pageSize = 95
 ): Promise<Article[]> {
-  let expr = `(${query}) AND OPEN_ACCESS:y`;
+  let expr = `${queryExpr} AND OPEN_ACCESS:y`;
   if (yFrom || yTo) expr += ` AND PUB_YEAR:[${yFrom || 1900} TO ${yTo || 2030}]`;
   if (sortClause) expr += ` ${sortClause}`;
   const params = new URLSearchParams({
@@ -1113,14 +1118,15 @@ async function searchEuropePmcRich(
 async function searchOpenAireServer(
   query: string,
   yFrom: number | null,
-  yTo: number | null
+  yTo: number | null,
+  useTitleField = true
 ): Promise<Article[]> {
   const params = new URLSearchParams({
-    keywords: query,
     OA: 'true',
     format: 'json',
     size: '80',
   });
+  params.set(useTitleField ? 'title' : 'keywords', query);
   if (yFrom) params.set('fromDateAccepted', `${yFrom}-01-01`);
   if (yTo) params.set('toDateAccepted', `${yTo}-12-31`);
   const data = await fetchJsonWithTimeout(
@@ -1263,17 +1269,18 @@ async function searchPlosServer(
 async function searchCrossrefOaServer(
   query: string,
   yFrom: number | null,
-  yTo: number | null
+  yTo: number | null,
+  useTitleField = true
 ): Promise<Article[]> {
   const filters = ['has-full-text:true', 'has-license:true'];
   if (yFrom) filters.push(`from-pub-date:${yFrom}-01-01`);
   if (yTo) filters.push(`until-pub-date:${yTo}-12-31`);
   const params = new URLSearchParams({
-    query,
-    rows: '80',
+    rows: '85',
     filter: filters.join(','),
     mailto: POLITE_EMAIL,
   });
+  params.set(useTitleField ? 'query.title' : 'query', query);
   const data = await fetchJsonWithTimeout(`https://api.crossref.org/works?${params.toString()}`, 11500);
   const items = Array.isArray(data?.message?.items) ? data.message.items : [];
   return items
@@ -1362,7 +1369,9 @@ export async function performDeepSearch(options: {
 }): Promise<SearchResponse> {
   const startTime = Date.now();
   const freeOnly = options.freeOnly !== false;
-  const effectiveQuery = buildBroadQuery(options.query);
+  const profile = extractQueryProfile(options.query);
+  const fieldQ = buildEngineFieldQueries(profile);
+  const effectiveQuery = profile.coreQuery;
   const selectedSources =
     options.sources.length > 0 ? options.sources : ACADEMIC_SOURCES.map((s) => s.id);
   const selectedSet = new Set<SearchSourceId>(selectedSources);
@@ -1372,7 +1381,8 @@ export async function performDeepSearch(options: {
   const yTo = options.yearTo;
 
   const cacheKey = JSON.stringify({
-    q: effectiveQuery.toLowerCase(),
+    v: 'strict2',
+    q: options.query.trim().toLowerCase(),
     yFrom,
     yTo,
     sort: options.sort,
@@ -1384,44 +1394,60 @@ export async function performDeepSearch(options: {
     return { ...cached.data, durationMs: 4 };
   }
 
+  const isSingleWord = profile.keywords.length <= 1;
+
+  // Title-first + Title/Abstract targeted queries across all unlimited open-access databases
   const engineRunners: Array<() => Promise<Article[]>> = [
-    () => searchArxiv(effectiveQuery),
-    () => searchEuropePmcRich(effectiveQuery, yFrom, yTo, undefined, 90),
-    () => searchEuropePmcRich(effectiveQuery, yFrom, yTo, 'sort_cited:y', 70),
-    () => searchHal(effectiveQuery, yFrom, yTo),
-    () => searchEric(effectiveQuery, yFrom, yTo),
-    () => searchDoajDirect(effectiveQuery),
-    () => searchOpenAireServer(effectiveQuery, yFrom, yTo),
-    () => searchPlosServer(effectiveQuery, yFrom, yTo),
-    () => searchCrossrefOaServer(effectiveQuery, yFrom, yTo),
-    () => searchZenodo(effectiveQuery),
+    () => searchArxiv(fieldQ.arxivExpr, 50),
+    () => searchEuropePmcRich(fieldQ.epmcTitleExpr, yFrom, yTo, undefined, 100),
+    () => searchEuropePmcRich(fieldQ.epmcTitleAbsExpr, yFrom, yTo, 'sort_cited:y', 90),
+    () => searchHal(fieldQ.halTitleExpr, yFrom, yTo, 85),
+    () => searchEric(fieldQ.ericExpr, yFrom, yTo),
+    () => searchDoajDirect(fieldQ.doajTitleExpr, 85),
+    () => searchOpenAireServer(profile.titleQuery, yFrom, yTo, true),
+    () => searchPlosServer(fieldQ.plosExpr, yFrom, yTo),
+    () => searchCrossrefOaServer(profile.titleQuery, yFrom, yTo, true),
+    () => searchZenodo(profile.titleQuery),
   ];
 
-  // Add AT MOST 2 broad OpenAlex calls (per-page=100) only when not in 429 cooldown
+  // For multi-word titles, add secondary broader passes to catch full-title variants before strict keyword verification
+  if (!isSingleWord) {
+    engineRunners.push(() => searchArxiv(`all:${profile.coreQuery}`, 40));
+    engineRunners.push(() => searchHal(profile.coreQuery, yFrom, yTo, 55));
+    engineRunners.push(() => searchDoajDirect(profile.coreQuery, 60));
+    engineRunners.push(() => searchOpenAireServer(profile.coreQuery, yFrom, yTo, false));
+  }
+
+  // Add AT MOST 2 compact OpenAlex title-targeted calls when not in 429 cooldown
   if (Date.now() >= serverOpenAlexCooldownUntil) {
     engineRunners.push(() =>
       searchOpenAlexWithFilter(
         'openalex',
         'OpenAlex',
-        effectiveQuery,
+        profile.titleQuery,
         yFrom,
         yTo,
-        ['open_access.any_repository_has_fulltext:true'],
+        [`title.search:${profile.titleQuery}`, 'open_access.any_repository_has_fulltext:true'],
         100
       )
     );
-    engineRunners.push(() =>
-      searchOpenAlexWithFilter(
-        'web_of_science',
-        'Web of Science',
-        effectiveQuery,
-        yFrom,
-        yTo,
-        ['open_access.any_repository_has_fulltext:true'],
-        80,
-        'cited_by_count:desc'
-      )
-    );
+    if (!isSingleWord) {
+      engineRunners.push(() =>
+        searchOpenAlexWithFilter(
+          'web_of_science',
+          'Web of Science',
+          profile.coreQuery,
+          yFrom,
+          yTo,
+          [
+            `title_and_abstract.search:${profile.coreQuery}`,
+            'open_access.any_repository_has_fulltext:true',
+          ],
+          80,
+          'cited_by_count:desc'
+        )
+      );
+    }
   }
 
   const settled = await Promise.allSettled(engineRunners.map((fn) => fn()));
@@ -1466,10 +1492,7 @@ export async function performDeepSearch(options: {
 
       const existing = mergedMap.get(dedupeKey);
       if (!existing) {
-        mergedMap.set(dedupeKey, {
-          ...art,
-          relevanceScore: computeRelevanceScore(options.query, art.title, art.abstract),
-        });
+        mergedMap.set(dedupeKey, { ...art });
       } else {
         for (const lbl of art.foundInSources) {
           if (!existing.foundInSources.includes(lbl)) {
@@ -1506,15 +1529,32 @@ export async function performDeepSearch(options: {
           existing.publishedDate = art.publishedDate;
         }
         if (!existing.year && art.year) existing.year = art.year;
-        existing.relevanceScore = Math.max(
-          existing.relevanceScore,
-          computeRelevanceScore(options.query, existing.title, existing.abstract)
-        );
       }
     }
   }
 
-  const articles = Array.from(mergedMap.values());
+  // Strict keyword & anchor precision verification: discard irrelevant / off-topic articles
+  const strictMatches: Article[] = [];
+  const relaxedMatches: Article[] = [];
+
+  for (const art of mergedMap.values()) {
+    const ev = evaluateArticleMatch(profile, art.title, art.abstract);
+    if (!ev.passedStrict && !ev.passedRelaxed) continue;
+    art.relevanceScore = ev.relevanceScore;
+    art.matchedKeywords = ev.matchedKeywords;
+    art.titleMatchedKeywords = ev.titleMatched;
+    if (ev.passedStrict) {
+      strictMatches.push(art);
+    } else {
+      relaxedMatches.push(art);
+    }
+  }
+
+  // Only include relaxed matches if strict verification produced fewer than 12 results (e.g., very long niche thesis title)
+  const articles =
+    strictMatches.length >= 12 || relaxedMatches.length === 0
+      ? strictMatches
+      : [...strictMatches, ...relaxedMatches];
 
   articles.sort((a, b) => {
     if (options.sort === 'citations') {
@@ -1526,14 +1566,18 @@ export async function performDeepSearch(options: {
     if (options.sort === 'oldest') {
       return (a.year ?? 9999) - (b.year ?? 9999) || b.relevanceScore - a.relevanceScore;
     }
+    const titleA = a.titleMatchedKeywords?.length ?? 0;
+    const titleB = b.titleMatchedKeywords?.length ?? 0;
     const scoreA =
       a.relevanceScore +
-      (a.directStreamReady ? 14 : 0) +
-      Math.min(8, Math.log10((a.citationCount ?? 0) + 1) * 2);
+      titleA * 4 +
+      (a.directStreamReady ? 4 : 0) +
+      Math.min(5, Math.log10((a.citationCount ?? 0) + 1) * 1.5);
     const scoreB =
       b.relevanceScore +
-      (b.directStreamReady ? 14 : 0) +
-      Math.min(8, Math.log10((b.citationCount ?? 0) + 1) * 2);
+      titleB * 4 +
+      (b.directStreamReady ? 4 : 0) +
+      Math.min(5, Math.log10((b.citationCount ?? 0) + 1) * 1.5);
     return scoreB - scoreA;
   });
 
@@ -1562,6 +1606,8 @@ export async function performDeepSearch(options: {
   const response: SearchResponse = {
     query: options.query,
     effectiveQuery,
+    extractedKeywords: profile.keywords,
+    anchorKeywords: profile.anchors,
     yearFrom: yFrom,
     yearTo: yTo,
     freeOnly,

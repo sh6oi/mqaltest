@@ -19,8 +19,44 @@ interface ArticleCardProps {
   index: number;
   isSelected: boolean;
   isSaved: boolean;
+  highlightKeywords?: string[];
   onSelect: () => void;
   onToggleSave: (article: Article) => void;
+}
+
+function renderHighlightedTitle(title: string, keywords?: string[]): React.ReactNode {
+  if (!keywords || keywords.length === 0) return title;
+  const escaped = keywords
+    .map((k) => k.trim())
+    .filter((k) => k.length >= 2)
+    .sort((a, b) => b.length - a.length)
+    .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  if (escaped.length === 0) return title;
+
+  try {
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join('|')})(?:s)?(?![\\p{L}\\p{N}])`, 'giu');
+    const parts: React.ReactNode[] = [];
+    let lastIdx = 0;
+    let match: RegExpExecArray | null;
+    while ((match = pattern.exec(title)) !== null) {
+      if (match.index > lastIdx) {
+        parts.push(title.slice(lastIdx, match.index));
+      }
+      parts.push(
+        <mark
+          key={`${match.index}-${match[0]}`}
+          className="bg-cyan-500/20 text-cyan-200 rounded px-0.5 font-bold"
+        >
+          {match[0]}
+        </mark>
+      );
+      lastIdx = match.index + match[0].length;
+    }
+    if (lastIdx < title.length) parts.push(title.slice(lastIdx));
+    return parts.length > 0 ? parts : title;
+  } catch {
+    return title;
+  }
 }
 
 type DownloadStatus =
@@ -35,6 +71,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
   index,
   isSelected,
   isSaved,
+  highlightKeywords,
   onSelect,
   onToggleSave,
 }) => {
@@ -161,6 +198,14 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
             >
               {article.directStreamReady ? 'مجانية · تحميل PDF مباشر' : 'مجانية · PDF مفتوح'}
             </span>
+            {article.relevanceScore > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono tabular-nums text-cyan-300 font-medium">
+                  تطابق {article.relevanceScore}%
+                </span>
+              </>
+            )}
           </div>
 
           {/* Article Title */}
@@ -173,10 +218,10 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 className="hover:text-cyan-300 transition-colors"
               >
-                {article.title}
+                {renderHighlightedTitle(article.title, highlightKeywords)}
               </a>
             ) : (
-              article.title
+              renderHighlightedTitle(article.title, highlightKeywords)
             )}
           </h3>
 

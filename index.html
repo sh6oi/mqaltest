@@ -696,6 +696,174 @@
             var yTo = /^\d{4}$/.test(state.yearTo.trim()) ? Number(state.yearTo.trim()) : null;
             if (yFrom && yTo && yFrom > yTo) { state.error = 'سنة البداية يجب أن تكون أقل من أو تساوي سنة النهاية.'; render(); return; }
 
+            var EN_STOPS = {
+              a:1,an:1,the:1,of:1,in:1,on:1,at:1,to:1,for:1,with:1,by:1,from:1,and:1,or:1,nor:1,but:1,not:1,
+              is:1,are:1,was:1,were:1,be:1,been:1,being:1,as:1,into:1,through:1,during:1,before:1,after:1,
+              above:1,below:1,between:1,among:1,under:1,over:1,about:1,against:1,within:1,without:1,across:1,
+              toward:1,towards:1,via:1,per:1,this:1,that:1,these:1,those:1,its:1,their:1,our:1,your:1,can:1,
+              may:1,will:1,using:1,use:1,used:1,based:1,new:1,novel:1,study:1,studies:1,analysis:1,review:1,
+              approach:1,approaches:1,method:1,methods:1,effect:1,effects:1,impact:1,impacts:1,role:1,
+              application:1,applications:1,evaluation:1,assessment:1,investigation:1,comparative:1,
+              comparison:1,experimental:1,theoretical:1,numerical:1,systematic:1,case:1,paper:1,article:1,
+              research:1,survey:1,overview:1,perspective:1,perspectives:1,challenges:1,opportunities:1,
+              future:1,recent:1,advances:1,current:1,state:1,art:1,how:1,what:1,why:1,when:1,where:1
+            };
+            var AR_STOPS = {
+              'في':1,'من':1,'على':1,'الي':1,'عن':1,'مع':1,'حول':1,'بين':1,'لدي':1,'نحو':1,'خلال':1,'عبر':1,
+              'تحت':1,'فوق':1,'بعد':1,'قبل':1,'عند':1,'حتي':1,'او':1,'ثم':1,'بل':1,'لا':1,'لم':1,'لن':1,'ما':1,
+              'هذا':1,'هذه':1,'ذلك':1,'تلك':1,'التي':1,'الذي':1,'الذين':1,'دراسه':1,'تحليل':1,'تاثير':1,'اثر':1,
+              'دور':1,'تطبيق':1,'استخدام':1,'بحث':1,'مراجعه':1,'مقارنه':1,'تقييم':1,'كيفيه':1,'مدي':1,'علاقه':1,
+              'العلاقه':1,'واقع':1,'افاق':1,'تحديات':1,'تطوير':1,'نظام':1,'طريقه':1,'منهجيه':1,'حاله':1
+            };
+
+            function normMatchText(s) {
+              return String(s || '').toLowerCase()
+                .replace(/[\u064B-\u065F\u0670]/g, '')
+                .replace(/[أإآٱ]/g, 'ا')
+                .replace(/ة/g, 'ه')
+                .replace(/ى/g, 'ي')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ').trim();
+            }
+            function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+            function isAcronymTok(tok) {
+              var c = tok.trim();
+              if (c.length < 2 || c.length > 10) return false;
+              if (/^[A-Z]{2,7}$/.test(c)) return true;
+              if (/^[a-z]{1,2}[A-Z]{2,5}$/.test(c) || /^[A-Z][a-z][A-Z]+$/.test(c)) return true;
+              if (/[A-Za-z]/.test(c) && /\d/.test(c)) return true;
+              if (/^[A-Za-z0-9]{1,4}-[A-Za-z0-9]{1,5}$/.test(c)) return true;
+              return false;
+            }
+            function stemEn(norm) {
+              if (norm.length < 5 || /[\u0600-\u06FF]/.test(norm)) return norm;
+              var sufs = ['ations','ation','ities','ments','ings','ing','ment','ness','tion','sion','ity','ies','ive','ous','al','ic','ed','es','s'];
+              for (var i = 0; i < sufs.length; i++) {
+                if (norm.slice(-sufs[i].length) === sufs[i] && norm.length - sufs[i].length >= 4) {
+                  return norm.slice(0, norm.length - sufs[i].length);
+                }
+              }
+              return norm;
+            }
+            function stripAr(norm) {
+              if (!/[\u0600-\u06FF]/.test(norm)) return norm;
+              if ((norm.indexOf('وال') === 0 || norm.indexOf('بال') === 0 || norm.indexOf('لال') === 0) && norm.length >= 6) return norm.slice(3);
+              if (norm.indexOf('ال') === 0 && norm.length >= 5) return norm.slice(2);
+              return norm;
+            }
+            function buildProfile(rawQ) {
+              var phrases = [];
+              var pr = /"([^"]{2,})"/g, pm;
+              while ((pm = pr.exec(rawQ)) !== null) { if (pm[1].trim().length >= 2) phrases.push(pm[1].trim()); }
+              var tokens = rawQ.replace(/"/g, ' ').split(/[^a-zA-Z0-9\u0600-\u06FF-]+/)
+                .map(function (t) { return t.replace(/^-+|-+$/g, ''); })
+                .filter(function (t) { return t.length >= 2; });
+              var seen = {}, kept = [], fallback = [];
+              tokens.forEach(function (tok) {
+                var n = normMatchText(tok);
+                if (!n || n.length < 2 || seen[n]) return;
+                seen[n] = true;
+                var arS = stripAr(n);
+                var stop = Boolean(EN_STOPS[n] || AR_STOPS[n] || AR_STOPS[arS]);
+                var anc = isAcronymTok(tok);
+                var item = { display: tok, norm: n, anchor: anc };
+                fallback.push(item);
+                if (!stop || anc) kept.push(item);
+              });
+              var finalItems = kept.length ? kept : fallback;
+              var keywords = finalItems.map(function (i) { return i.display; });
+              var normKeywords = finalItems.map(function (i) { return i.norm; });
+              var anchors = [];
+              finalItems.forEach(function (i) { if (i.anchor && anchors.indexOf(i.display) === -1) anchors.push(i.display); });
+              if (finalItems.length === 1 && anchors.indexOf(finalItems[0].display) === -1) anchors.push(finalItems[0].display);
+              var titleList = anchors.slice();
+              keywords.forEach(function (k) { if (titleList.length < 4 && titleList.indexOf(k) === -1) titleList.push(k); });
+              return {
+                raw: rawQ,
+                phrases: phrases,
+                keywords: keywords,
+                normKeywords: normKeywords,
+                anchors: anchors,
+                titleQuery: titleList.join(' ') || rawQ,
+                coreQuery: keywords.join(' ') || rawQ
+              };
+            }
+            function tokMatches(normTxt, displayTok, isAnc) {
+              if (!normTxt) return false;
+              var n = normMatchText(displayTok);
+              if (!n) return false;
+              var b1 = '(?:^|[^a-z0-9\\u0600-\\u06FF])';
+              var b2 = '(?=$|[^a-z0-9\\u0600-\\u06FF])';
+              if (/[\u0600-\u06FF]/.test(n)) {
+                var rt = stripAr(n);
+                return new RegExp(b1 + '(?:ال|وال|بال|كال|فال|لل|و|ب|ف|ل)?' + escRe(rt) + '(?:ه|ات|ين|ون|ان|ي)?' + b2).test(normTxt);
+              }
+              if (isAnc || n.length <= 4) {
+                var pl = n.length >= 3 ? '(?:s)?' : '';
+                return new RegExp(b1 + escRe(n) + pl + b2).test(normTxt);
+              }
+              var st = stemEn(n);
+              return new RegExp(b1 + '(?:' + escRe(n) + '|' + escRe(st) + '[a-z]{0,6})' + b2).test(normTxt);
+            }
+            function evalMatch(prof, title, abs) {
+              var nt = normMatchText(title);
+              var na = normMatchText(abs);
+              var comb = na ? (nt + ' ' + na) : nt;
+              var ancMap = {};
+              prof.anchors.forEach(function (a) { ancMap[normMatchText(a)] = true; });
+              var tMatched = [], allMatched = [];
+              for (var i = 0; i < prof.keywords.length; i++) {
+                var d = prof.keywords[i], n = prof.normKeywords[i], isA = Boolean(ancMap[n]);
+                if (tokMatches(nt, d, isA)) { tMatched.push(d); allMatched.push(d); }
+                else if (tokMatches(na, d, isA)) { allMatched.push(d); }
+              }
+              var phOk = prof.phrases.every(function (p) { return comb.indexOf(normMatchText(p)) !== -1; });
+              var allAncTitle = !prof.anchors.length || prof.anchors.every(function (a) { return tokMatches(nt, a, true); });
+              var allAncArt = !prof.anchors.length || prof.anchors.every(function (a) { return tokMatches(comb, a, true); });
+              var anyAncArt = !prof.anchors.length || prof.anchors.some(function (a) { return tokMatches(comb, a, true); });
+              var tk = prof.keywords.length, th = tMatched.length, ah = allMatched.length;
+              var tr = tk ? th / tk : 0, ar = tk ? ah / tk : 0;
+              var pStrict = false, pRelax = false;
+              if (phOk && tk > 0) {
+                if (tk === 1) { pStrict = th === 1; pRelax = ah === 1; }
+                else if (tk === 2) { pStrict = ah === 2 && th >= 1 && allAncTitle; pRelax = allAncArt && th >= 1 && ah >= 1; }
+                else if (tk === 3) { pStrict = allAncArt && ((th >= 2 && ah >= 2) || (allAncTitle && th >= 1 && ah === 3)); pRelax = allAncArt && th >= 1 && ah >= 2; }
+                else if (tk <= 5) { pStrict = allAncArt && th >= 2 && ar >= 0.6; pRelax = anyAncArt && th >= 2 && ar >= 0.4; }
+                else { pStrict = allAncArt && th >= Math.max(2, Math.ceil(tk * 0.3)) && ar >= 0.5; pRelax = anyAncArt && th >= 2 && ar >= 0.35; }
+              }
+              var nRaw = normMatchText(prof.raw), nCore = normMatchText(prof.coreQuery), sc = 0;
+              if (nt === nRaw || nt === nCore) sc = 100;
+              else {
+                var bgHits = 0;
+                for (var j = 0; j < prof.normKeywords.length - 1; j++) {
+                  if (nt.indexOf(prof.normKeywords[j] + ' ' + prof.normKeywords[j + 1]) !== -1) bgHits++;
+                }
+                var tComp = tr * 62;
+                var aComp = tk ? (Math.max(0, ah - th) / tk) * 20 : 0;
+                var ancB = prof.anchors.length ? (allAncTitle ? 16 : (allAncArt ? 6 : 0)) : 8;
+                var exB = (nRaw.length >= 3 && nt.indexOf(nRaw) !== -1) ? 14 : ((nCore.length >= 3 && nt.indexOf(nCore) !== -1) ? 10 : 0);
+                sc = Math.min(100, Math.max(0, Math.round(tComp + aComp + ancB + exB + Math.min(12, bgHits * 6))));
+              }
+              return { passedStrict: pStrict, passedRelaxed: pRelax, relevanceScore: sc, titleMatched: tMatched, matchedKeywords: allMatched };
+            }
+
+            var profile = buildProfile(q);
+            var isSingleWord = profile.keywords.length <= 1;
+            var safeTerms = profile.titleQuery.split(/\s+/).map(function (t) { return t.replace(/["():\\]/g, '').trim(); }).filter(function (t) { return t.length >= 2; });
+            if (!safeTerms.length) safeTerms = [q.replace(/["():\\]/g, '').trim()];
+            var qShort = function (t) { return (t.length <= 5 || t.indexOf('-') !== -1) ? ('"' + t + '"') : t; };
+            var tCore = safeTerms.slice(0, Math.min(safeTerms.length, 3));
+            var andClause = tCore.map(qShort).join(' AND ');
+            var wideTerms = profile.keywords.map(function (t) { return t.replace(/["():\\]/g, '').trim(); }).filter(function (t) { return t.length >= 2; }).slice(0, 5);
+            var wideClause = (wideTerms.length ? wideTerms : tCore).map(qShort).join(' AND ');
+
+            var epmcTitleExpr = tCore.length === 1 ? ('TITLE:' + qShort(tCore[0])) : ('TITLE:(' + andClause + ')');
+            var epmcTaExpr = tCore.length === 1 ? ('(TITLE:' + qShort(tCore[0]) + ' OR ABSTRACT:' + qShort(tCore[0]) + ')') : ('(TITLE:(' + andClause + ') OR ABSTRACT:(' + wideClause + '))');
+            var halTitleExpr = tCore.length === 1 ? ('title_t:' + qShort(tCore[0])) : ('title_t:(' + andClause + ')');
+            var doajTitleExpr = tCore.length === 1 ? ('bibjson.title:' + qShort(tCore[0])) : ('bibjson.title:(' + andClause + ')');
+            var ericFieldExpr = tCore.length === 1 ? ('(title:' + qShort(tCore[0]) + ' OR description:' + qShort(tCore[0]) + ') AND id:ED*') : ('(title:(' + andClause + ') OR description:(' + andClause + ')) AND id:ED*');
+            var plosFieldExpr = tCore.length === 1 ? ('title:' + qShort(tCore[0])) : ('title:(' + andClause + ') OR abstract:(' + andClause + ')');
+
             state.query = q;
             state.sourceFilter = 'all';
             state.directOnly = false;
@@ -707,7 +875,7 @@
             var selSet = {};
             state.selectedSources.forEach(function (id) { selSet[id] = true; });
             var allSel = state.selectedSources.length >= SOURCES.length - 1;
-            var cacheKey = q.toLowerCase() + '|' + (yFrom || '') + '|' + (yTo || '') + '|' + state.selectedSources.slice().sort().join(',');
+            var cacheKey = 'strict2|' + q.toLowerCase() + '|' + (yFrom || '') + '|' + (yTo || '') + '|' + state.selectedSources.slice().sort().join(',');
             var cached = standaloneSearchCache[cacheKey];
             if (cached && (Date.now() - cached.ts) < 10 * 60 * 1000) {
               state.response = cached.data;
@@ -722,11 +890,11 @@
 
             var tStart = Date.now();
 
-            function epmcCall(sortClause, pageSize) {
-              var expr = '(' + q + ') AND OPEN_ACCESS:y';
+            function epmcCall(queryExpr, sortClause, pageSize) {
+              var expr = queryExpr + ' AND OPEN_ACCESS:y';
               if (yFrom || yTo) expr += ' AND PUB_YEAR:[' + (yFrom || 1900) + ' TO ' + (yTo || 2030) + ']';
               if (sortClause) expr += ' ' + sortClause;
-              var p = new URLSearchParams({ query: expr, resultType: 'core', format: 'json', pageSize: String(pageSize || 90) });
+              var p = new URLSearchParams({ query: expr, resultType: 'core', format: 'json', pageSize: String(pageSize || 100) });
               return fetchJson('https://www.ebi.ac.uk/europepmc/webservices/rest/search?' + p.toString(), 11500).then(function (d) {
                 var items = (d && d.resultList && d.resultList.result) || [];
                 return items.map(function (it) {
@@ -772,9 +940,9 @@
               });
             }
 
-            function halCall() {
+            function halCall(qExpr, rowsCount) {
               var fq = (yFrom || yTo) ? ('submitType_s:file AND producedDateY_i:[' + (yFrom || 1900) + ' TO ' + (yTo || 2030) + ']') : 'submitType_s:file';
-              var p = new URLSearchParams({ q: q, rows: '85', wt: 'json', fl: 'docid,docType_s,title_s,authFullName_s,producedDateY_i,producedDate_s,doiId_s,uri_s,fileMain_s,journalTitle_s,abstract_s', fq: fq });
+              var p = new URLSearchParams({ q: qExpr, rows: String(rowsCount || 85), wt: 'json', fl: 'docid,docType_s,title_s,authFullName_s,producedDateY_i,producedDate_s,doiId_s,uri_s,fileMain_s,journalTitle_s,abstract_s', fq: fq });
               return fetchJson('https://api.archives-ouvertes.fr/search/?' + p.toString(), 11000).then(function (d) {
                 var docs = (d && d.response && d.response.docs) || [];
                 return docs.map(function (doc) {
@@ -811,8 +979,8 @@
               });
             }
 
-            function doajCall() {
-              return fetchJson('https://doaj.org/api/search/articles/' + encodeURIComponent(q) + '?pageSize=85', 11500).then(function (d) {
+            function doajCall(qExpr, ps) {
+              return fetchJson('https://doaj.org/api/search/articles/' + encodeURIComponent(qExpr) + '?pageSize=' + (ps || 85), 11500).then(function (d) {
                 var results = (d && d.results) || [];
                 return results.map(function (item) {
                   var bib = item && item.bibjson;
@@ -860,7 +1028,7 @@
             }
 
             function ericCall() {
-              var expr = '(' + q + ') AND id:ED*';
+              var expr = ericFieldExpr;
               if (yFrom || yTo) expr += ' AND publicationdateyear:[' + (yFrom || 1966) + ' TO ' + (yTo || 2026) + ']';
               var p = new URLSearchParams({ search: expr, format: 'json', rows: '65' });
               return fetchJson('https://api.ies.ed.gov/eric/?' + p.toString(), 11000).then(function (d) {
@@ -894,8 +1062,9 @@
               });
             }
 
-            function openAireCall() {
-              var p = new URLSearchParams({ keywords: q, OA: 'true', format: 'json', size: '80' });
+            function openAireCall(qText, useTitle) {
+              var p = new URLSearchParams({ OA: 'true', format: 'json', size: '80' });
+              p.set(useTitle ? 'title' : 'keywords', qText);
               if (yFrom) p.set('fromDateAccepted', yFrom + '-01-01');
               if (yTo) p.set('toDateAccepted', yTo + '-12-31');
               return fetchJson('https://api.openaire.eu/search/publications?' + p.toString(), 12500).then(function (d) {
@@ -962,7 +1131,7 @@
             }
 
             function plosCall() {
-              var p = new URLSearchParams({ q: q, rows: '45', wt: 'json', fl: 'id,title_display,author_display,publication_date,journal,abstract' });
+              var p = new URLSearchParams({ q: plosFieldExpr, rows: '45', wt: 'json', fl: 'id,title_display,author_display,publication_date,journal,abstract' });
               return fetchJson('https://api.plos.org/search?' + p.toString(), 10000).then(function (d) {
                 var docs = (d && d.response && d.response.docs) || [];
                 return docs.map(function (doc) {
@@ -999,7 +1168,7 @@
               var flt = ['has-full-text:true', 'has-license:true'];
               if (yFrom) flt.push('from-pub-date:' + yFrom + '-01-01');
               if (yTo) flt.push('until-pub-date:' + yTo + '-12-31');
-              var p = new URLSearchParams({ query: q, rows: '80', filter: flt.join(','), mailto: POLITE_EMAIL });
+              var p = new URLSearchParams({ 'query.title': profile.titleQuery, rows: '85', filter: flt.join(','), mailto: POLITE_EMAIL });
               return fetchJson('https://api.crossref.org/works?' + p.toString(), 12000).then(function (d) {
                 var items = (d && d.message && d.message.items) || [];
                 return items.map(function (it) {
@@ -1047,12 +1216,16 @@
               });
             }
 
-            function oaCompactCall(sortP) {
+            function oaCompactCall(titleOnly, sortP) {
               if (Date.now() < openAlexCooldownUntil) return Promise.resolve([]);
-              var flt = ['open_access.is_oa:true', 'open_access.any_repository_has_fulltext:true'];
+              var flt = [
+                titleOnly ? ('title.search:' + profile.titleQuery) : ('title_and_abstract.search:' + profile.coreQuery),
+                'open_access.is_oa:true',
+                'open_access.any_repository_has_fulltext:true'
+              ];
               if (yFrom) flt.push('from_publication_date:' + yFrom + '-01-01');
               if (yTo) flt.push('to_publication_date:' + yTo + '-12-31');
-              var p = new URLSearchParams({ search: q, 'per-page': '100', filter: flt.join(','), mailto: POLITE_EMAIL });
+              var p = new URLSearchParams({ 'per-page': '100', filter: flt.join(','), mailto: POLITE_EMAIL });
               if (sortP) p.set('sort', sortP);
               return fetchJson('https://api.openalex.org/works?' + p.toString(), 9500).then(function (d) {
                 return mapOpenAlex(Array.isArray(d && d.results) ? d.results : [], 'openalex', 'OpenAlex').map(function (a) {
@@ -1064,18 +1237,25 @@
             }
 
             var calls = [
-              epmcCall(null, 90).catch(function () { return []; }),
-              epmcCall('sort_cited:y', 70).catch(function () { return []; }),
-              halCall().catch(function () { return []; }),
-              doajCall().catch(function () { return []; }),
+              epmcCall(epmcTitleExpr, null, 100).catch(function () { return []; }),
+              epmcCall(epmcTaExpr, 'sort_cited:y', 90).catch(function () { return []; }),
+              halCall(halTitleExpr, 85).catch(function () { return []; }),
+              doajCall(doajTitleExpr, 85).catch(function () { return []; }),
               ericCall().catch(function () { return []; }),
-              openAireCall().catch(function () { return []; }),
+              openAireCall(profile.titleQuery, true).catch(function () { return []; }),
               plosCall().catch(function () { return []; }),
               crossrefOaCall().catch(function () { return []; })
             ];
+            if (!isSingleWord) {
+              calls.push(halCall(profile.coreQuery, 55).catch(function () { return []; }));
+              calls.push(doajCall(profile.coreQuery, 60).catch(function () { return []; }));
+              calls.push(openAireCall(profile.coreQuery, false).catch(function () { return []; }));
+            }
             if (Date.now() >= openAlexCooldownUntil) {
-              calls.push(oaCompactCall(null).catch(function () { return []; }));
-              calls.push(oaCompactCall('cited_by_count:desc').catch(function () { return []; }));
+              calls.push(oaCompactCall(true, null).catch(function () { return []; }));
+              if (!isSingleWord) {
+                calls.push(oaCompactCall(false, 'cited_by_count:desc').catch(function () { return []; }));
+              }
             }
 
             Promise.all(calls).then(function (batches) {
@@ -1093,7 +1273,6 @@
                   }
                   var key = art.doi ? ('doi:' + art.doi.toLowerCase()) : ('t:' + normTitle(art.title).slice(0, 90));
                   if (!map[key]) {
-                    art.relevanceScore = relScore(q, art.title, art.abstract);
                     map[key] = art;
                   } else {
                     var ex = map[key];
@@ -1111,7 +1290,19 @@
                 });
               });
 
-              var list = Object.keys(map).map(function (k) { return map[k]; });
+              var strictList = [], relaxedList = [];
+              Object.keys(map).forEach(function (k) {
+                var a = map[k];
+                var ev = evalMatch(profile, a.title, a.abstract);
+                if (!ev.passedStrict && !ev.passedRelaxed) return;
+                a.relevanceScore = ev.relevanceScore;
+                a.matchedKeywords = ev.matchedKeywords;
+                a.titleMatchedKeywords = ev.titleMatched;
+                if (ev.passedStrict) strictList.push(a);
+                else relaxedList.push(a);
+              });
+              var list = (strictList.length >= 12 || !relaxedList.length) ? strictList : strictList.concat(relaxedList);
+
               var labelCounts = {};
               list.forEach(function (a) {
                 a.foundInSources.forEach(function (lbl) { labelCounts[lbl] = (labelCounts[lbl] || 0) + 1; });
@@ -1129,6 +1320,8 @@
                 durationMs: Date.now() - tStart,
                 yearFrom: yFrom,
                 yearTo: yTo,
+                extractedKeywords: profile.keywords,
+                anchorKeywords: profile.anchors,
                 sourceStats: stats,
                 articles: list
               };
@@ -1234,7 +1427,9 @@
               if (state.sortMode === 'citations') return (b.citationCount || -1) - (a.citationCount || -1);
               if (state.sortMode === 'newest') return (b.year || 0) - (a.year || 0);
               if (state.sortMode === 'oldest') return (a.year || 9999) - (b.year || 9999);
-              return (b.relevanceScore + (b.directStreamReady ? 14 : 0)) - (a.relevanceScore + (a.directStreamReady ? 14 : 0));
+              var tA = (a.titleMatchedKeywords && a.titleMatchedKeywords.length) || 0;
+              var tB = (b.titleMatchedKeywords && b.titleMatchedKeywords.length) || 0;
+              return (b.relevanceScore + tB * 4 + (b.directStreamReady ? 4 : 0)) - (a.relevanceScore + tA * 4 + (a.directStreamReady ? 4 : 0));
             });
             return list;
           }
@@ -1464,12 +1659,30 @@
             requestAnimationFrame(frame);
           }
 
+          function highlightTitleHtml(title, keywords) {
+            var safe = esc(title);
+            if (!keywords || !keywords.length) return safe;
+            var list = keywords
+              .map(function (k) { return String(k || '').trim(); })
+              .filter(function (k) { return k.length >= 2; })
+              .sort(function (a, b) { return b.length - a.length; })
+              .map(function (k) { return esc(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
+            if (!list.length) return safe;
+            try {
+              var re = new RegExp('(^|[^a-zA-Z0-9\\u0600-\\u06FF])((?:' + list.join('|') + ')(?:s)?)(?=$|[^a-zA-Z0-9\\u0600-\\u06FF])', 'gi');
+              return safe.replace(re, '$1<mark style="background:rgba(6,182,212,.22);color:#A5F3FC;border-radius:4px;padding:0 3px;font-weight:700">$2</mark>');
+            } catch (e) {
+              return safe;
+            }
+          }
+
           function renderArticleCard(art, idx, savedSet) {
             var isSaved = savedSet[art.id];
             var isSel = state.selectedId === art.id;
             var dl = state.dlStates[art.id];
             var absOpen = state.expandedAbs[art.id];
             var safeLink = safeUrl(art.url);
+            var kws = state.response && state.response.extractedKeywords;
             var html = '<article id="article-' + esc(art.id) + '" class="m-card' + (isSel ? ' selected' : '') + '">';
             html += '<div class="m-card-row"><div style="flex:1;min-width:0">';
             html += '<div class="m-meta">' +
@@ -1478,8 +1691,10 @@
               '<span class="m-mono" style="color:#CBD5E1">تاريخ النشر: ' + esc(art.publishedDate || art.year || 'غير محدد') + '</span><span>·</span>' +
               '<span class="m-mono" style="color:#CBD5E1">الاستشهادات: ' + esc(art.citationCount != null ? art.citationCount.toLocaleString('en-US') : '—') + '</span><span>·</span>' +
               '<span style="color:' + (art.directStreamReady ? '#34D399' : '#67E8F9') + ';font-weight:600">' + (art.directStreamReady ? 'مجانية · تحميل PDF مباشر' : 'مجانية · PDF مفتوح') + '</span>' +
+              (art.relevanceScore > 0 ? '<span>·</span><span class="m-mono" style="color:#67E8F9;font-weight:600">تطابق ' + art.relevanceScore + '%</span>' : '') +
               '</div>';
-            html += '<h3 class="m-title">' + (safeLink ? '<a href="' + esc(safeLink) + '" target="_blank" rel="noopener noreferrer">' + esc(art.title) + '</a>' : esc(art.title)) + '</h3>';
+            var titleHtml = highlightTitleHtml(art.title, kws);
+            html += '<h3 class="m-title">' + (safeLink ? '<a href="' + esc(safeLink) + '" target="_blank" rel="noopener noreferrer">' + titleHtml + '</a>' : titleHtml) + '</h3>';
             if (art.authors.length || art.venue) {
               html += '<div style="font-size:12px;color:#94A3B8;margin-top:4px">' +
                 (art.authors.length ? '<span style="color:#CBD5E1">' + esc(art.authors.slice(0, 4).join('، ')) + '</span>' : '') +
@@ -1742,6 +1957,17 @@
               html += '<div class="m-empty"><div style="font-size:16px;font-weight:700;color:#22D3EE">جاري البحث العميق عن المقالات المجانية عبر ' + state.selectedSources.length + ' مصدراً علمياً...</div><p style="margin-top:8px;font-size:12px">يتم استبعاد المقالات المدفوعة تلقائياً وترتيب روابط PDF المباشرة في الصدارة.</p></div>';
             } else if (state.response) {
               html += '<div class="m-toolbar">';
+              if (state.response.extractedKeywords && state.response.extractedKeywords.length) {
+                html += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-bottom:12px;border-bottom:1px solid #1E293B;font-size:12px">' +
+                  '<span style="color:#94A3B8;font-weight:600">الكلمات المفتاحية المستخرجة والمطابَقة:</span>';
+                state.response.extractedKeywords.forEach(function (kw) {
+                  var isAnc = state.response.anchorKeywords && state.response.anchorKeywords.indexOf(kw) !== -1;
+                  html += '<span dir="auto" class="m-mono" style="padding:2px 8px;border-radius:6px;font-size:11px;border:1px solid ' +
+                    (isAnc ? 'rgba(6,182,212,.55);background:rgba(6,182,212,.14);color:#A5F3FC;font-weight:700' : '#334155;background:#080D18;color:#CBD5E1') +
+                    '">' + esc(kw) + '</span>';
+                });
+                html += '</div>';
+              }
               html += '<div class="m-chips" style="margin-top:0"><span style="font-size:12px;color:#94A3B8;align-self:center">تصفية المصدر:</span>' +
                 '<button type="button" class="m-btn-ghost' + (state.sourceFilter === 'all' ? ' active' : '') + '" data-src-filter="all">الكل (' + state.response.totalResults + ')</button>';
               state.response.sourceStats.filter(function (s) { return s.count > 0; }).forEach(function (st) {

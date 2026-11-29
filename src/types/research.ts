@@ -230,6 +230,8 @@ export interface Article {
   directStreamReady: boolean;
   isOpenAccess: boolean;
   relevanceScore: number;
+  matchedKeywords?: string[];
+  titleMatchedKeywords?: string[];
 }
 
 export interface SourceStat {
@@ -243,6 +245,8 @@ export interface SourceStat {
 export interface SearchResponse {
   query: string;
   effectiveQuery: string;
+  extractedKeywords?: string[];
+  anchorKeywords?: string[];
   yearFrom: number | null;
   yearTo: number | null;
   freeOnly: boolean;

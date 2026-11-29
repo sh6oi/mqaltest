@@ -6,6 +6,11 @@ import {
   SearchSourceId,
   SourceStat,
 } from '../types/research';
+import {
+  buildEngineFieldQueries,
+  evaluateArticleMatch,
+  extractQueryProfile,
+} from '../utils/keywordMatcher';
 
 const POLITE_EMAIL = 'academic-search@madar-al-bahth.org';
 const DOI_REGEX = /\b(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)\b/i;
@@ -390,12 +395,16 @@ async function browserFallbackSearch(options: {
   const yFrom = options.yearFrom;
   const yTo = options.yearTo;
   const q = options.query.trim();
+  const profile = extractQueryProfile(q);
+  const fieldQ = buildEngineFieldQueries(profile);
+  const isSingleWord = profile.keywords.length <= 1;
   const selectedSources =
     options.sources.length > 0 ? options.sources : ACADEMIC_SOURCES.map((s) => s.id);
   const selectedSet = new Set<SearchSourceId>(selectedSources);
   const allSelected = selectedSources.length >= ACADEMIC_SOURCES.length - 1;
 
   const cacheKey = JSON.stringify({
+    v: 'strict2',
     q: q.toLowerCase(),
     yFrom,
     yTo,
@@ -407,9 +416,9 @@ async function browserFallbackSearch(options: {
     return { ...cached.data, durationMs: 5 };
   }
 
-  // 1. Europe PMC (Relevance + Top Cited) — unlimited, 100% OA PDFs across PubMed/Elsevier/Springer/Wiley/PLOS/Frontiers
-  const epmcQuery = async (sortClause?: string, pageSize = 90): Promise<Article[]> => {
-    let expr = `(${q}) AND OPEN_ACCESS:y`;
+  // 1. Europe PMC (Title-first + Title/Abstract) — unlimited, 100% OA PDFs
+  const epmcQuery = async (queryExpr: string, sortClause?: string, pageSize = 100): Promise<Article[]> => {
+    let expr = `${queryExpr} AND OPEN_ACCESS:y`;
     if (yFrom || yTo) expr += ` AND PUB_YEAR:[${yFrom || 1900} TO ${yTo || 2030}]`;
     if (sortClause) expr += ` ${sortClause}`;
     const params = new URLSearchParams({
@@ -487,11 +496,11 @@ async function browserFallbackSearch(options: {
       .filter((a: Article | null): a is Article => a !== null);
   };
 
-  // 2. HAL Open Archive — unlimited, 100% direct %PDF- files
-  const halQuery = async (): Promise<Article[]> => {
+  // 2. HAL Open Archive — unlimited, 100% direct %PDF- files (title-targeted + broad)
+  const halQuery = async (queryExpr: string, rows = 85): Promise<Article[]> => {
     const params = new URLSearchParams({
-      q,
-      rows: '85',
+      q: queryExpr,
+      rows: String(rows),
       wt: 'json',
       fl: 'docid,docType_s,title_s,authFullName_s,producedDateY_i,producedDate_s,doiId_s,uri_s,fileMain_s,journalTitle_s,abstract_s',
       fq:
@@ -550,9 +559,9 @@ async function browserFallbackSearch(options: {
   };
 
   // 3. DOAJ Native API — unlimited, 100% Open Access peer-reviewed journals
-  const doajQuery = async (): Promise<Article[]> => {
+  const doajQuery = async (queryExpr: string, pageSize = 85): Promise<Article[]> => {
     const data = await fetchJson(
-      `https://doaj.org/api/search/articles/${encodeURIComponent(q)}?pageSize=85`
+      `https://doaj.org/api/search/articles/${encodeURIComponent(queryExpr)}?pageSize=${pageSize}`
     );
     const results = Array.isArray(data?.results) ? data.results : [];
     return results
@@ -621,7 +630,7 @@ async function browserFallbackSearch(options: {
 
   // 4. ERIC Native API — unlimited, 100% direct %PDF- files
   const ericQuery = async (): Promise<Article[]> => {
-    let searchExpr = `(${q}) AND id:ED*`;
+    let searchExpr = fieldQ.ericExpr;
     if (yFrom || yTo) {
       searchExpr += ` AND publicationdateyear:[${yFrom || 1966} TO ${yTo || 2026}]`;
     }
@@ -661,13 +670,13 @@ async function browserFallbackSearch(options: {
   };
 
   // 5. OpenAIRE Graph API — unlimited OA aggregator covering arXiv, Zenodo, SSRN, Elsevier, IEEE, Springer, Wiley
-  const openAireQuery = async (): Promise<Article[]> => {
+  const openAireQuery = async (queryText: string, useTitleField = true): Promise<Article[]> => {
     const params = new URLSearchParams({
-      keywords: q,
       OA: 'true',
       format: 'json',
       size: '80',
     });
+    params.set(useTitleField ? 'title' : 'keywords', queryText);
     if (yFrom) params.set('fromDateAccepted', `${yFrom}-01-01`);
     if (yTo) params.set('toDateAccepted', `${yTo}-12-31`);
     const data = await fetchJson(
@@ -758,7 +767,7 @@ async function browserFallbackSearch(options: {
   // 6. PLOS Native API — unlimited, 100% direct %PDF- files
   const plosQuery = async (): Promise<Article[]> => {
     const params = new URLSearchParams({
-      q,
+      q: fieldQ.plosExpr,
       rows: '45',
       wt: 'json',
       fl: 'id,title_display,author_display,publication_date,journal,abstract',
@@ -800,14 +809,14 @@ async function browserFallbackSearch(options: {
       .filter((a: Article | null): a is Article => a !== null);
   };
 
-  // 7. Crossref Creative-Commons Open Access PDFs — unlimited, includes citations & major publishers
+  // 7. Crossref Creative-Commons Open Access PDFs — unlimited, title-targeted
   const crossrefOaQuery = async (): Promise<Article[]> => {
     const filters = ['has-full-text:true', 'has-license:true'];
     if (yFrom) filters.push(`from-pub-date:${yFrom}-01-01`);
     if (yTo) filters.push(`until-pub-date:${yTo}-12-31`);
     const params = new URLSearchParams({
-      query: q,
-      rows: '80',
+      'query.title': profile.titleQuery,
+      rows: '85',
       filter: filters.join(','),
       mailto: POLITE_EMAIL,
     });
@@ -883,14 +892,19 @@ async function browserFallbackSearch(options: {
       .filter((a: Article | null): a is Article => a !== null);
   };
 
-  // 8. Optional OpenAlex Bonus (AT MOST 2 compact calls with per-page=100; skipped automatically during 429 cooldown)
-  const openAlexCompact = async (sortParam?: string): Promise<Article[]> => {
+  // 8. Optional OpenAlex Bonus (AT MOST 2 compact title-targeted calls; skipped automatically during 429 cooldown)
+  const openAlexCompact = async (titleOnly: boolean, sortParam?: string): Promise<Article[]> => {
     if (Date.now() < openAlexCooldownUntil) return [];
-    const filters = ['open_access.is_oa:true', 'open_access.any_repository_has_fulltext:true'];
+    const filters = [
+      titleOnly
+        ? `title.search:${profile.titleQuery}`
+        : `title_and_abstract.search:${profile.coreQuery}`,
+      'open_access.is_oa:true',
+      'open_access.any_repository_has_fulltext:true',
+    ];
     if (yFrom) filters.push(`from_publication_date:${yFrom}-01-01`);
     if (yTo) filters.push(`to_publication_date:${yTo}-12-31`);
     const params = new URLSearchParams({
-      search: q,
       'per-page': '100',
       filter: filters.join(','),
       mailto: POLITE_EMAIL,
@@ -900,21 +914,32 @@ async function browserFallbackSearch(options: {
     return mapOpenAlex(Array.isArray(data?.results) ? data.results : [], 'openalex', 'OpenAlex');
   };
 
-  // Run all unlimited engines in parallel!
+  // Run all unlimited title-targeted engines in parallel!
   const engineTasks: Array<{ name: string; fn: () => Promise<Article[]> }> = [
-    { name: 'epmc-rel', fn: () => epmcQuery(undefined, 90) },
-    { name: 'epmc-cited', fn: () => epmcQuery('sort_cited:y', 70) },
-    { name: 'hal', fn: halQuery },
-    { name: 'doaj', fn: doajQuery },
+    { name: 'epmc-title', fn: () => epmcQuery(fieldQ.epmcTitleExpr, undefined, 100) },
+    { name: 'epmc-ta', fn: () => epmcQuery(fieldQ.epmcTitleAbsExpr, 'sort_cited:y', 90) },
+    { name: 'hal-title', fn: () => halQuery(fieldQ.halTitleExpr, 85) },
+    { name: 'doaj-title', fn: () => doajQuery(fieldQ.doajTitleExpr, 85) },
     { name: 'eric', fn: ericQuery },
-    { name: 'openaire', fn: openAireQuery },
+    { name: 'openaire-title', fn: () => openAireQuery(profile.titleQuery, true) },
     { name: 'plos', fn: plosQuery },
-    { name: 'crossref-oa', fn: crossrefOaQuery },
+    { name: 'crossref-title', fn: crossrefOaQuery },
   ];
 
+  if (!isSingleWord) {
+    engineTasks.push({ name: 'hal-core', fn: () => halQuery(profile.coreQuery, 55) });
+    engineTasks.push({ name: 'doaj-core', fn: () => doajQuery(profile.coreQuery, 60) });
+    engineTasks.push({ name: 'openaire-core', fn: () => openAireQuery(profile.coreQuery, false) });
+  }
+
   if (Date.now() >= openAlexCooldownUntil) {
-    engineTasks.push({ name: 'oa-rel', fn: () => openAlexCompact() });
-    engineTasks.push({ name: 'oa-cited', fn: () => openAlexCompact('cited_by_count:desc') });
+    engineTasks.push({ name: 'oa-title', fn: () => openAlexCompact(true) });
+    if (!isSingleWord) {
+      engineTasks.push({
+        name: 'oa-ta',
+        fn: () => openAlexCompact(false, 'cited_by_count:desc'),
+      });
+    }
   }
 
   const settled = await Promise.allSettled(engineTasks.map((t) => t.fn()));
@@ -939,10 +964,7 @@ async function browserFallbackSearch(options: {
         : `title:${normalizeTitle(art.title).slice(0, 90)}`;
       const existing = mergedMap.get(key);
       if (!existing) {
-        mergedMap.set(key, {
-          ...art,
-          relevanceScore: computeRelevance(q, art.title, art.abstract),
-        });
+        mergedMap.set(key, { ...art });
       } else {
         for (const lbl of art.foundInSources) {
           if (!existing.foundInSources.includes(lbl)) existing.foundInSources.push(lbl);
@@ -966,15 +988,35 @@ async function browserFallbackSearch(options: {
     }
   }
 
-  const articles = Array.from(mergedMap.values());
+  // Strict keyword & anchor precision gate
+  const strictMatches: Article[] = [];
+  const relaxedMatches: Article[] = [];
+  for (const art of mergedMap.values()) {
+    const ev = evaluateArticleMatch(profile, art.title, art.abstract);
+    if (!ev.passedStrict && !ev.passedRelaxed) continue;
+    art.relevanceScore = ev.relevanceScore;
+    art.matchedKeywords = ev.matchedKeywords;
+    art.titleMatchedKeywords = ev.titleMatched;
+    if (ev.passedStrict) strictMatches.push(art);
+    else relaxedMatches.push(art);
+  }
+
+  const articles =
+    strictMatches.length >= 12 || relaxedMatches.length === 0
+      ? strictMatches
+      : [...strictMatches, ...relaxedMatches];
+
   articles.sort((a, b) => {
     if (options.sort === 'citations') return (b.citationCount ?? -1) - (a.citationCount ?? -1);
     if (options.sort === 'newest') return (b.year ?? 0) - (a.year ?? 0);
     if (options.sort === 'oldest') return (a.year ?? 9999) - (b.year ?? 9999);
+    const titleA = a.titleMatchedKeywords?.length ?? 0;
+    const titleB = b.titleMatchedKeywords?.length ?? 0;
     return (
       b.relevanceScore +
-      (b.directStreamReady ? 14 : 0) -
-      (a.relevanceScore + (a.directStreamReady ? 14 : 0))
+      titleB * 4 +
+      (b.directStreamReady ? 4 : 0) -
+      (a.relevanceScore + titleA * 4 + (a.directStreamReady ? 4 : 0))
     );
   });
 
@@ -999,7 +1041,9 @@ async function browserFallbackSearch(options: {
 
   const response: SearchResponse = {
     query: q,
-    effectiveQuery: q,
+    effectiveQuery: profile.coreQuery,
+    extractedKeywords: profile.keywords,
+    anchorKeywords: profile.anchors,
     yearFrom: yFrom,
     yearTo: yTo,
     freeOnly: true,

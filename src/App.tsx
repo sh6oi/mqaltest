@@ -228,8 +228,10 @@ function ResearchWorkspace() {
       if (sortMode === 'oldest') {
         return (a.year ?? 9999) - (b.year ?? 9999);
       }
-      const sA = a.relevanceScore + (a.directStreamReady ? 14 : 0);
-      const sB = b.relevanceScore + (b.directStreamReady ? 14 : 0);
+      const titleA = a.titleMatchedKeywords?.length ?? 0;
+      const titleB = b.titleMatchedKeywords?.length ?? 0;
+      const sA = a.relevanceScore + titleA * 4 + (a.directStreamReady ? 4 : 0);
+      const sB = b.relevanceScore + titleB * 4 + (b.directStreamReady ? 4 : 0);
       return sB - sA;
     });
     return sorted;
@@ -625,6 +627,30 @@ function ResearchWorkspace() {
             <div className="space-y-5">
               {/* Filter & Sort Toolbar */}
               <div className="p-4 rounded-xl border border-slate-800/90 bg-[#0B101D] space-y-3">
+                {searchResponse.extractedKeywords && searchResponse.extractedKeywords.length > 0 && (
+                  <div className="pb-3 border-b border-slate-800/80 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="text-slate-400 font-medium">
+                      الكلمات المفتاحية المستخرجة والمطابَقة:
+                    </span>
+                    {searchResponse.extractedKeywords.map((kw) => {
+                      const isAnchor = searchResponse.anchorKeywords?.includes(kw);
+                      return (
+                        <span
+                          key={kw}
+                          dir="auto"
+                          className={`px-2 py-0.5 rounded font-mono text-[11px] border ${
+                            isAnchor
+                              ? 'bg-cyan-500/15 border-cyan-500/50 text-cyan-200 font-semibold'
+                              : 'bg-[#080D18] border-slate-700/80 text-slate-300'
+                          }`}
+                        >
+                          {kw}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="flex items-center gap-1.5 text-xs text-slate-400 ml-1">
                     <Filter className="w-3.5 h-3.5" />
@@ -715,6 +741,7 @@ function ResearchWorkspace() {
                       index={idx}
                       isSelected={selectedArticleId === article.id}
                       isSaved={savedIdSet.has(article.id)}
+                      highlightKeywords={searchResponse.extractedKeywords}
                       onSelect={() => setSelectedArticleId(article.id)}
                       onToggleSave={handleToggleSave}
                     />
