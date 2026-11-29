@@ -24,36 +24,1188 @@
   </head>
   <body
     class="bg-[#070A12] text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-100"
-    style="margin: 0; background-color: #070A12; color: #F1F5F9;"
+    style="margin: 0; background-color: #070A12; color: #F1F5F9; font-family: 'IBM Plex Sans Arabic', system-ui, sans-serif;"
   >
     <div id="root"></div>
     <script id="vite-entry" type="module" src="/src/main.tsx"></script>
+
+    <!--
+      Self-Contained Direct GitHub Pages Fallback:
+      Activates ONLY when raw index.html is served directly on static hosts
+      like GitHub Pages (Deploy from branch / root) without Vite bundling.
+    -->
     <script>
       (function () {
-        var fallbackLoaded = false;
-        function loadStaticGhPagesBundle() {
-          if (fallbackLoaded || window.__MADAR_APP_MOUNTED__) return;
-          fallbackLoaded = true;
-          var css = document.createElement('link');
-          css.rel = 'stylesheet';
-          css.href = './gh-pages/app.css';
-          document.head.appendChild(css);
+        var booted = false;
 
-          var script = document.createElement('script');
-          script.type = 'module';
-          script.src = './gh-pages/app.js';
-          document.body.appendChild(script);
+        function bootStandaloneApp() {
+          if (booted || window.__MADAR_APP_MOUNTED__) return;
+          booted = true;
+          window.__MADAR_APP_MOUNTED__ = true;
+
+          // Inject self-contained dark scientific laboratory CSS
+          var style = document.createElement('style');
+          style.textContent = [
+            '*,*::before,*::after{box-sizing:border-box}',
+            'html,body{margin:0;padding:0;background:#070A12;color:#F1F5F9;font-family:"IBM Plex Sans Arabic",system-ui,sans-serif;line-height:1.5;scroll-behavior:smooth}',
+            'h1,h2,h3,.m-display{font-family:"Cairo","IBM Plex Sans Arabic",sans-serif}',
+            '.m-mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}',
+            'a{color:inherit;text-decoration:none}',
+            'button,input,select{font-family:inherit}',
+            '.m-container{max-width:1360px;margin:0 auto;padding:0 20px}',
+            '.m-header{position:sticky;top:0;z-index:40;background:rgba(7,10,18,0.96);border-bottom:1px solid #1E293B}',
+            '.m-header-inner{height:64px;display:flex;align-items:center;justify-content:space-between;gap:24px}',
+            '.m-brand{font-size:20px;font-weight:800;white-space:nowrap;color:#F8FAFC}',
+            '.m-nav{display:flex;align-items:center;gap:26px;font-size:14px;color:#94A3B8}',
+            '.m-nav a:hover{color:#67E8F9}',
+            '@media(max-width:768px){.m-nav{display:none}}',
+            '.m-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 18px;border:none;border-radius:8px;background:#06B6D4;color:#020617;font-weight:700;font-size:13px;cursor:pointer;white-space:nowrap;transition:background .15s}',
+            '.m-btn-primary:hover{background:#22D3EE}',
+            '.m-btn-primary:disabled{opacity:.6;cursor:not-allowed}',
+            '.m-btn-ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:8px 12px;border:1px solid #1E293B;border-radius:8px;background:#090E1A;color:#CBD5E1;font-size:12px;cursor:pointer;white-space:nowrap;transition:border-color .15s,color .15s}',
+            '.m-btn-ghost:hover{border-color:#334155;color:#F8FAFC}',
+            '.m-btn-ghost.active{background:rgba(6,182,212,.14);border-color:rgba(6,182,212,.55);color:#67E8F9}',
+            '.m-btn-emerald{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 16px;border:none;border-radius:8px;background:#10B981;color:#020617;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap}',
+            '.m-btn-emerald:hover{background:#34D399}',
+            '.m-hero{padding:32px 0;display:grid;grid-template-columns:7fr 5fr;gap:24px;align-items:stretch}',
+            '@media(max-width:1024px){.m-hero{grid-template-columns:1fr}}',
+            '.m-panel{background:#0C1220;border:1px solid #1E293B;border-radius:12px;padding:24px}',
+            '.m-h1{margin:0;font-size:clamp(24px,3vw,33px);font-weight:800;line-height:1.25;color:#F8FAFC;text-wrap:balance}',
+            '.m-sub{margin:10px 0 0;font-size:14px;color:#94A3B8;line-height:1.65}',
+            '.m-seg{margin-top:20px;display:inline-flex;gap:4px;padding:4px;background:#070B14;border:1px solid #1E293B;border-radius:10px}',
+            '.m-seg button{padding:8px 16px;border:none;border-radius:7px;background:transparent;color:#94A3B8;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}',
+            '.m-seg button.active{background:#06B6D4;color:#020617}',
+            '.m-field-row{display:flex;gap:10px;margin-top:10px}',
+            '@media(max-width:640px){.m-field-row{flex-direction:column}}',
+            '.m-input{width:100%;padding:12px 14px;background:#090E1A;border:1px solid #334155;border-radius:8px;color:#F8FAFC;font-size:14px;outline:none}',
+            '.m-input:focus{border-color:#22D3EE}',
+            '.m-input-sm{padding:8px 12px;font-size:13px}',
+            '.m-divider{border:none;border-top:1px solid #1E293B;margin:18px 0}',
+            '.m-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}',
+            '.m-sources-box{max-height:142px;overflow-y:auto;padding-left:4px}',
+            '.m-year-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}',
+            '@media(max-width:768px){.m-year-grid{grid-template-columns:1fr}}',
+            '.m-stage3d{background:#070A12;border:1px solid #1E293B;border-radius:12px;overflow:hidden;display:flex;flex-direction:column;min-height:430px;position:relative}',
+            '.m-stage-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px;background:#0B101D;border-bottom:1px solid #1E293B;font-size:12px;color:#94A3B8}',
+            '.m-canvas-wrap{position:relative;flex:1;min-height:360px}',
+            '.m-canvas-wrap canvas{display:block;width:100%;height:100%;cursor:grab}',
+            '.m-dock{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 10px;background:rgba(14,21,38,0.95);border:1px solid #334155;border-radius:8px}',
+            '.m-dock button{background:transparent;border:none;color:#E2E8F0;font-size:12px;padding:4px 8px;border-radius:5px;cursor:pointer;white-space:nowrap}',
+            '.m-dock button:hover{background:#1E293B;color:#67E8F9}',
+            '.m-hover-card{position:absolute;bottom:62px;right:14px;left:14px;max-width:360px;background:rgba(13,20,36,0.96);border:1px solid rgba(6,182,212,0.45);border-radius:8px;padding:10px 14px;pointer-events:none}',
+            '.m-kpi{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #1E293B;border-radius:12px;background:#0B101D;margin-bottom:24px;overflow:hidden}',
+            '@media(max-width:900px){.m-kpi{grid-template-columns:repeat(2,1fr)}}',
+            '.m-kpi-cell{padding:18px 20px;border-left:1px solid #1E293B;border-bottom:1px solid #1E293B}',
+            '.m-kpi-val{font-size:28px;font-weight:700;margin-top:6px}',
+            '.m-toolbar{background:#0B101D;border:1px solid #1E293B;border-radius:12px;padding:16px;margin-bottom:18px;display:flex;flex-direction:column;gap:12px}',
+            '.m-card{background:#0C1220;border:1px solid #1E293B;border-radius:12px;padding:20px;margin-bottom:14px;transition:border-color .15s}',
+            '.m-card:hover{border-color:#334155}',
+            '.m-card.selected{background:#101A2E;border-color:rgba(6,182,212,.7)}',
+            '.m-card-row{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}',
+            '@media(max-width:900px){.m-card-row{flex-direction:column}}',
+            '.m-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px;color:#94A3B8}',
+            '.m-title{margin:10px 0 6px;font-size:17px;font-weight:700;line-height:1.4;color:#F8FAFC}',
+            '.m-title a:hover{color:#67E8F9}',
+            '.m-actions{display:flex;flex-direction:column;gap:8px;flex-shrink:0}',
+            '@media(max-width:900px){.m-actions{flex-direction:row;width:100%}}',
+            '.m-notice{margin-top:14px;padding-top:12px;border-top:1px solid #1E293B;font-size:12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}',
+            '.m-grid-sources{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:18px}',
+            '@media(max-width:1024px){.m-grid-sources{grid-template-columns:repeat(2,1fr)}}',
+            '@media(max-width:600px){.m-grid-sources{grid-template-columns:1fr}}',
+            '.m-src-card{text-align:right;padding:16px;border-radius:12px;border:1px solid #1E293B;background:#0A0F1B;cursor:pointer;display:flex;flex-direction:column;justify-content:space-between;gap:10px;color:#F1F5F9}',
+            '.m-src-card.active{background:#0E1628;border-color:rgba(6,182,212,.5)}',
+            '.m-section{padding:40px 0;border-top:1px solid #1E293B}',
+            '.m-footer{border-top:1px solid #1E293B;background:#060910;padding:22px 0;margin-top:auto;font-size:12px;color:#64748B}',
+            '.m-err{margin-top:12px;padding:12px 14px;border-radius:8px;border:1px solid rgba(244,63,94,.45);background:rgba(136,19,55,.22);color:#FECDD3;font-size:13px}',
+            '.m-empty{padding:44px 20px;text-align:center;border:1px solid #1E293B;border-radius:12px;background:#0B101D;color:#94A3B8;font-size:14px}'
+          ].join('');
+          document.head.appendChild(style);
+
+          var POLITE_EMAIL = 'academic-search@madar-al-bahth.org';
+          var DOI_REGEX = /\b(10\.\d{4,9}\/[-._;()/:A-Z0-9]+)\b/i;
+          var SAVED_KEY = 'madar_saved_articles_v1';
+
+          var SOURCES = [
+            { id: 'google_scholar', name: 'Google Scholar', ar: 'الباحث العلمي الشامل', domain: 'scholar.google.com', spec: 'فهرس علمي واسع للأبحاث المفتوحة' },
+            { id: 'sciencedirect', name: 'ScienceDirect', ar: 'ساينس دايركت (Elsevier)', domain: 'sciencedirect.com', spec: 'أبحاث Elsevier المفتوحة ونسخ المستودعات' },
+            { id: 'ieee_xplore', name: 'IEEE Xplore', ar: 'معهد مهندسي الكهرباء', domain: 'ieeexplore.ieee.org', spec: 'الهندسة والحاسوب والذكاء الاصطناعي' },
+            { id: 'pubmed', name: 'PubMed', ar: 'ببميد للعلوم الطبية', domain: 'pubmed.ncbi.nlm.nih.gov', spec: 'الأبحاث الطبية والسريرية المفتوحة' },
+            { id: 'researchgate', name: 'ResearchGate', ar: 'ريسيرش جيت', domain: 'researchgate.net', spec: 'النسخ المفتوحة والمستودعات البحثية' },
+            { id: 'jstor', name: 'JSTOR', ar: 'جيه ستور الأكاديمي', domain: 'jstor.org', spec: 'العلوم الإنسانية والاجتماعية المفتوحة' },
+            { id: 'springerlink', name: 'SpringerLink', ar: 'سبرينجر لينك', domain: 'link.springer.com', spec: 'أبحاث Springer Nature وBMC المفتوحة' },
+            { id: 'scopus', name: 'Scopus', ar: 'سكوبس للمجلات المحكمة', domain: 'scopus.com', spec: 'المجلات المحكمة المفهرسة مفتوحة الوصول' },
+            { id: 'web_of_science', name: 'Web of Science', ar: 'ويب أوف ساينس', domain: 'webofscience.com', spec: 'الأبحاث المحكمة عالية الاستشهاد المفتوحة' },
+            { id: 'wiley', name: 'Wiley Online Library', ar: 'مكتبة وايلي العلمية', domain: 'onlinelibrary.wiley.com', spec: 'أبحاث Wiley المفتوحة والمستودعات' },
+            { id: 'taylor_francis', name: 'Taylor & Francis Online', ar: 'تايلور وفرانسيس', domain: 'tandfonline.com', spec: 'أبحاث Taylor & Francis المفتوحة' },
+            { id: 'proquest', name: 'ProQuest', ar: 'بروكويست للرسائل الجامعية', domain: 'proquest.com', spec: 'رسائل الماجستير والدكتوراه المفتوحة' },
+            { id: 'semantic_scholar', name: 'Semantic Scholar', ar: 'سيمانتك سكولار', domain: 'semanticscholar.org', spec: 'تحليل الاستشهادات والأبحاث المفتوحة' },
+            { id: 'arxiv', name: 'arXiv', ar: 'أركايف', domain: 'arxiv.org', spec: 'الفيزياء والرياضيات والذكاء الاصطناعي (PDF مباشر)' },
+            { id: 'doaj', name: 'DOAJ', ar: 'دليل المجلات المفتوحة', domain: 'doaj.org', spec: 'مجلات علمية محكمة مفتوحة الوصول 100%' },
+            { id: 'academia', name: 'Academia.edu', ar: 'أكاديميا للباحثين', domain: 'academia.edu', spec: 'المسودات العلمية المؤرشفة ذاتياً' },
+            { id: 'ssrn', name: 'SSRN', ar: 'شبكة أبحاث العلوم الاجتماعية', domain: 'ssrn.com', spec: 'أوراق العمل الاقتصادية والقانونية' },
+            { id: 'eric', name: 'ERIC', ar: 'إيريك للأبحاث التربوية', domain: 'eric.ed.gov', spec: 'أبحاث التعليم والتربية (PDF مباشر)' },
+            { id: 'openalex', name: 'OpenAlex', ar: 'أوبن أليكس', domain: 'openalex.org', spec: 'فهرس علمي شامل (+250 مليون بحث)' },
+            { id: 'hal', name: 'HAL Archive', ar: 'أرشيف HAL العلمي', domain: 'hal.science', spec: 'الأرشيف الأكاديمي الأوروبي (PDF مباشر)' },
+            { id: 'zenodo', name: 'Zenodo', ar: 'زينودو CERN', domain: 'zenodo.org', spec: 'الأبحاث المفتوحة والبيانات العلمية' },
+            { id: 'europe_pmc', name: 'Europe PMC', ar: 'يوروب بي إم سي', domain: 'europepmc.org', spec: 'الطب وعلوم الحياة المفتوحة' }
+          ];
+
+          var TIER1 = ['arxiv.org','hal.science','hal.archives-ouvertes.fr','files.eric.ed.gov','journals.plos.org','frontiersin.org','zenodo.org','aclanthology.org','openreview.net','peerj.com','elifesciences.org','biorxiv.org','medrxiv.org','osf.io','core.ac.uk','eprints.','dspace.','scholarworks.','scholarlypublications.','repositori.','repository.','pure.','biomedcentral.com','springeropen.com'];
+          var TIER3 = ['sciencedirect.com','onlinelibrary.wiley.com','tandfonline.com','ieeexplore.ieee.org','link.springer.com','nature.com','mdpi.com','europepmc.org','pmc.ncbi.nlm.nih.gov','researchgate.net','academia.edu','jstor.org'];
+
+          function esc(str) {
+            return String(str == null ? '' : str)
+              .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+          }
+          function safeUrl(u) {
+            if (!u) return null;
+            try {
+              var p = new URL(u);
+              return (p.protocol === 'http:' || p.protocol === 'https:') ? p.toString() : null;
+            } catch (e) { return null; }
+          }
+          function scorePdf(u) {
+            var l = String(u || '').toLowerCase();
+            if (!l.startsWith('http://') && !l.startsWith('https://')) return -1;
+            for (var i = 0; i < TIER1.length; i++) if (l.indexOf(TIER1[i]) !== -1) return 100;
+            for (var j = 0; j < TIER3.length; j++) if (l.indexOf(TIER3[j]) !== -1) return 15;
+            if (/\.pdf(\?|$)|\/pdf\/|\/bitstream\/|\/download\//i.test(l)) return 75;
+            return 45;
+          }
+          function rankPdfs(arr) {
+            var seen = {}, out = [];
+            for (var i = 0; i < arr.length; i++) {
+              var s = safeUrl(arr[i]);
+              if (s && !seen[s]) { seen[s] = true; out.push(s); }
+            }
+            out.sort(function (a, b) { return scorePdf(b) - scorePdf(a); });
+            return out;
+          }
+          function cleanDoi(raw) {
+            if (!raw) return null;
+            var c = String(raw).trim().replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').replace(/^doi:\s*/i, '').replace(/[.,;)\]}>'"\s]+$/g, '');
+            var m = c.match(DOI_REGEX);
+            return m ? m[1] : null;
+          }
+          function stripTags(s) {
+            if (!s) return null;
+            var c = String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+            return c || null;
+          }
+          function normTitle(s) {
+            return String(s || '').toLowerCase().replace(/<[^>]+>/g, ' ').replace(/[^a-z0-9\u0600-\u06FF\s]/g, ' ').replace(/\s+/g, ' ').trim();
+          }
+          function reconstructAbs(inv) {
+            if (!inv || typeof inv !== 'object') return null;
+            var w = [];
+            Object.keys(inv).forEach(function (word) {
+              var pos = inv[word];
+              if (Array.isArray(pos)) pos.forEach(function (p) { if (p < 180) w[p] = word; });
+            });
+            var j = w.filter(Boolean).join(' ').trim();
+            return j ? j.slice(0, 480) : null;
+          }
+          function relScore(q, title, abs) {
+            var nq = normTitle(q), nt = normTitle(title);
+            if (!nt) return 0;
+            if (nt === nq) return 100;
+            if (nt.indexOf(nq) !== -1) return 94;
+            var toks = nq.split(' ').filter(function (x) { return x.length > 2; });
+            if (!toks.length) return 60;
+            var na = normTitle(abs || '');
+            var hits = 0;
+            toks.forEach(function (t) {
+              if (nt.indexOf(t) !== -1) hits += 1;
+              else if (na.indexOf(t) !== -1) hits += 0.4;
+            });
+            return Math.min(95, Math.max(20, Math.round((hits / toks.length) * 82 + 13)));
+          }
+          function fetchJson(url) {
+            var ctrl = new AbortController();
+            var tm = setTimeout(function () { ctrl.abort(); }, 9500);
+            return fetch(url, { headers: { Accept: 'application/json' }, signal: ctrl.signal })
+              .then(function (r) { clearTimeout(tm); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+              .catch(function (e) { clearTimeout(tm); throw e; });
+          }
+          function runPool(tasks, limit) {
+            var res = new Array(tasks.length), idx = 0;
+            var workers = [];
+            for (var k = 0; k < Math.min(limit, tasks.length); k++) {
+              workers.push((function worker() {
+                if (idx >= tasks.length) return Promise.resolve();
+                var cur = idx++;
+                return tasks[cur]().then(function (v) { res[cur] = v; return worker(); });
+              })());
+            }
+            return Promise.all(workers).then(function () { return res; });
+          }
+
+          // App State
+          var state = {
+            mode: 'deep-search',
+            query: '',
+            yearFrom: '',
+            yearTo: '',
+            selectedSources: SOURCES.map(function (s) { return s.id; }),
+            sortMode: 'relevance',
+            isSearching: false,
+            error: null,
+            response: null,
+            sourceFilter: 'all',
+            directOnly: false,
+            within: '',
+            visibleCount: 25,
+            selectedId: null,
+            expandedAbs: {},
+            dlStates: {},
+            doiInput: '',
+            doiLoading: false,
+            doiError: null,
+            doiResult: null,
+            saved: (function () {
+              try {
+                var r = localStorage.getItem(SAVED_KEY);
+                var p = r ? JSON.parse(r) : [];
+                return Array.isArray(p) ? p : [];
+              } catch (e) { return []; }
+            })()
+          };
+
+          function saveToStorage() {
+            try { localStorage.setItem(SAVED_KEY, JSON.stringify(state.saved)); } catch (e) {}
+          }
+
+          function mapOpenAlex(items, srcId, srcLabel) {
+            var out = [];
+            for (var i = 0; i < items.length; i++) {
+              var it = items[i];
+              var title = stripTags(it.display_name || it.title);
+              if (!title) continue;
+              var doi = cleanDoi(it.doi);
+              var raw = [];
+              if (Array.isArray(it.locations)) it.locations.forEach(function (l) { if (l && l.pdf_url) raw.push(l.pdf_url); });
+              if (it.best_oa_location && it.best_oa_location.pdf_url) raw.push(it.best_oa_location.pdf_url);
+              if (it.primary_location && it.primary_location.pdf_url) raw.push(it.primary_location.pdf_url);
+              if (doi && /^10\.48550\/arXiv\./i.test(doi)) raw.push('https://arxiv.org/pdf/' + doi.replace(/^10\.48550\/arXiv\./i, '') + '.pdf');
+              if (doi && /^10\.1371\/journal\./i.test(doi)) raw.push('https://journals.plos.org/plosone/article/file?id=' + encodeURIComponent(doi) + '&type=printable');
+              var cands = rankPdfs(raw);
+              if (!cands.length) continue;
+              var year = typeof it.publication_year === 'number' ? it.publication_year : null;
+              var authors = Array.isArray(it.authorships) ? it.authorships.slice(0, 5).map(function (a) { return a && a.author && a.author.display_name; }).filter(Boolean) : [];
+              out.push({
+                id: srcId + '-' + (it.id || doi || Math.random().toString(36).slice(2)),
+                title: title,
+                authors: authors,
+                publishedDate: it.publication_date || (year ? String(year) : null),
+                year: year,
+                url: (it.primary_location && it.primary_location.landing_page_url) || (doi ? 'https://doi.org/' + doi : it.id) || 'https://openalex.org',
+                doi: doi,
+                source: srcId,
+                sourceLabel: srcLabel,
+                foundInSources: [srcLabel],
+                venue: (it.primary_location && it.primary_location.source && it.primary_location.source.display_name) || null,
+                citationCount: typeof it.cited_by_count === 'number' ? it.cited_by_count : null,
+                abstract: reconstructAbs(it.abstract_inverted_index),
+                pdfUrl: cands[0],
+                pdfCandidates: cands,
+                directStreamReady: scorePdf(cands[0]) >= 60,
+                relevanceScore: 0
+              });
+            }
+            return out;
+          }
+
+          function runDeepSearch(overrideQ) {
+            var q = (overrideQ != null ? overrideQ : state.query).trim();
+            if (q.length < 2) { state.error = 'يرجى إدخال عنوان البحث أو كلمات مفتاحية (حرفان على الأقل).'; render(); return; }
+            var yFrom = /^\d{4}$/.test(state.yearFrom.trim()) ? Number(state.yearFrom.trim()) : null;
+            var yTo = /^\d{4}$/.test(state.yearTo.trim()) ? Number(state.yearTo.trim()) : null;
+            if (yFrom && yTo && yFrom > yTo) { state.error = 'سنة البداية يجب أن تكون أقل من أو تساوي سنة النهاية.'; render(); return; }
+
+            state.query = q;
+            state.isSearching = true;
+            state.error = null;
+            state.sourceFilter = 'all';
+            state.within = '';
+            state.visibleCount = 25;
+            state.selectedId = null;
+            render();
+
+            var tStart = Date.now();
+            function oaCall(id, label, extra, perPage, sortP) {
+              var flt = ['open_access.is_oa:true'].concat(extra);
+              if (yFrom) flt.push('from_publication_date:' + yFrom + '-01-01');
+              if (yTo) flt.push('to_publication_date:' + yTo + '-12-31');
+              var p = new URLSearchParams({ search: q, 'per-page': String(perPage || 25), filter: flt.join(','), mailto: POLITE_EMAIL });
+              if (sortP) p.set('sort', sortP);
+              return fetchJson('https://api.openalex.org/works?' + p.toString()).then(function (d) {
+                return mapOpenAlex(Array.isArray(d && d.results) ? d.results : [], id, label);
+              });
+            }
+            function halCall() {
+              var fq = (yFrom || yTo) ? ('submitType_s:file AND producedDateY_i:[' + (yFrom || 1900) + ' TO ' + (yTo || 2030) + ']') : 'submitType_s:file';
+              var p = new URLSearchParams({ q: q, rows: '25', wt: 'json', fl: 'docid,title_s,authFullName_s,producedDateY_i,producedDate_s,doiId_s,uri_s,fileMain_s,journalTitle_s,abstract_s', fq: fq });
+              return fetchJson('https://api.archives-ouvertes.fr/search/?' + p.toString()).then(function (d) {
+                var docs = (d && d.response && d.response.docs) || [];
+                return docs.map(function (doc) {
+                  var title = stripTags(Array.isArray(doc.title_s) ? doc.title_s[0] : doc.title_s);
+                  var pdf = typeof doc.fileMain_s === 'string' ? safeUrl(doc.fileMain_s) : null;
+                  if (!title || !pdf) return null;
+                  var doi = cleanDoi(doc.doiId_s);
+                  var year = typeof doc.producedDateY_i === 'number' ? doc.producedDateY_i : null;
+                  return {
+                    id: 'hal-' + (doc.docid || Math.random().toString(36).slice(2)),
+                    title: title,
+                    authors: Array.isArray(doc.authFullName_s) ? doc.authFullName_s.slice(0, 5) : [],
+                    publishedDate: doc.producedDate_s || (year ? String(year) : null),
+                    year: year,
+                    url: doc.uri_s || (doi ? 'https://doi.org/' + doi : 'https://hal.science'),
+                    doi: doi,
+                    source: 'hal',
+                    sourceLabel: 'HAL Archive',
+                    foundInSources: ['HAL Archive'],
+                    venue: doc.journalTitle_s || 'HAL Open Archive',
+                    citationCount: null,
+                    abstract: stripTags(Array.isArray(doc.abstract_s) ? doc.abstract_s[0] : doc.abstract_s),
+                    pdfUrl: pdf,
+                    pdfCandidates: [pdf],
+                    directStreamReady: true,
+                    relevanceScore: 0
+                  };
+                }).filter(Boolean);
+              });
+            }
+            function ericCall() {
+              var expr = '(' + q + ') AND id:ED*';
+              if (yFrom || yTo) expr += ' AND publicationdateyear:[' + (yFrom || 1966) + ' TO ' + (yTo || 2026) + ']';
+              var p = new URLSearchParams({ search: expr, format: 'json', rows: '25' });
+              return fetchJson('https://api.ies.ed.gov/eric/?' + p.toString()).then(function (d) {
+                var docs = (d && d.response && d.response.docs) || [];
+                return docs.map(function (doc) {
+                  var id = typeof doc.id === 'string' ? doc.id.trim() : null;
+                  var title = stripTags(doc.title);
+                  if (!id || !title || !id.startsWith('ED')) return null;
+                  var year = doc.publicationdateyear ? Number(doc.publicationdateyear) : null;
+                  var pdf = 'https://files.eric.ed.gov/fulltext/' + id + '.pdf';
+                  return {
+                    id: 'eric-' + id,
+                    title: title,
+                    authors: Array.isArray(doc.author) ? doc.author.slice(0, 5) : [],
+                    publishedDate: year ? String(year) : null,
+                    year: year,
+                    url: 'https://eric.ed.gov/?id=' + encodeURIComponent(id),
+                    doi: null,
+                    source: 'eric',
+                    sourceLabel: 'ERIC',
+                    foundInSources: ['ERIC'],
+                    venue: doc.source || 'ERIC Education Resources',
+                    citationCount: null,
+                    abstract: stripTags(doc.description),
+                    pdfUrl: pdf,
+                    pdfCandidates: [pdf],
+                    directStreamReady: true,
+                    relevanceScore: 0
+                  };
+                }).filter(Boolean);
+              });
+            }
+
+            var runners = {
+              hal: halCall,
+              eric: ericCall,
+              arxiv: function () { return oaCall('arxiv', 'arXiv', ['locations.source.id:S4306400194'], 25); },
+              google_scholar: function () { return oaCall('google_scholar', 'Google Scholar', ['open_access.any_repository_has_fulltext:true'], 28); },
+              sciencedirect: function () { return oaCall('sciencedirect', 'ScienceDirect', ['primary_location.source.host_organization:P4310320990', 'open_access.any_repository_has_fulltext:true']); },
+              ieee_xplore: function () { return oaCall('ieee_xplore', 'IEEE Xplore', ['primary_location.source.host_organization:P4310319808', 'open_access.any_repository_has_fulltext:true']); },
+              pubmed: function () { return oaCall('pubmed', 'PubMed', ['has_pmid:true', 'open_access.any_repository_has_fulltext:true']); },
+              europe_pmc: function () { return oaCall('europe_pmc', 'Europe PMC', ['has_pmid:true', 'open_access.oa_status:gold|green']); },
+              researchgate: function () { return oaCall('researchgate', 'ResearchGate', ['open_access.oa_status:green', 'open_access.any_repository_has_fulltext:true']); },
+              jstor: function () { return oaCall('jstor', 'JSTOR', ['primary_topic.domain.id:2|4', 'open_access.any_repository_has_fulltext:true']); },
+              springerlink: function () { return oaCall('springerlink', 'SpringerLink', ['primary_location.source.host_organization:P4310319965', 'open_access.any_repository_has_fulltext:true']); },
+              scopus: function () { return oaCall('scopus', 'Scopus', ['primary_location.source.is_core:true', 'open_access.any_repository_has_fulltext:true']); },
+              web_of_science: function () { return oaCall('web_of_science', 'Web of Science', ['primary_location.source.is_core:true', 'open_access.any_repository_has_fulltext:true'], 25, 'cited_by_count:desc'); },
+              wiley: function () { return oaCall('wiley', 'Wiley Online Library', ['primary_location.source.host_organization:P4310320595', 'open_access.any_repository_has_fulltext:true']); },
+              taylor_francis: function () { return oaCall('taylor_francis', 'Taylor & Francis Online', ['primary_location.source.host_organization:P4310320547', 'open_access.any_repository_has_fulltext:true']); },
+              proquest: function () { return oaCall('proquest', 'ProQuest', ['type:dissertation', 'open_access.any_repository_has_fulltext:true']); },
+              semantic_scholar: function () { return oaCall('semantic_scholar', 'Semantic Scholar', ['open_access.any_repository_has_fulltext:true', 'type:article|preprint']); },
+              doaj: function () { return oaCall('doaj', 'DOAJ', ['indexed_in:doaj', 'open_access.any_repository_has_fulltext:true']); },
+              academia: function () { return oaCall('academia', 'Academia.edu', ['open_access.oa_status:green']); },
+              ssrn: function () { return oaCall('ssrn', 'SSRN', ['locations.source.id:S4210172589']); },
+              zenodo: function () { return oaCall('zenodo', 'Zenodo', ['locations.source.id:S4306400562']); },
+              openalex: function () { return oaCall('openalex', 'OpenAlex', ['open_access.any_repository_has_fulltext:true'], 30); }
+            };
+
+            var stats = [];
+            var tasks = state.selectedSources.map(function (srcId) {
+              return function () {
+                var meta = SOURCES.find(function (s) { return s.id === srcId; });
+                return runners[srcId]()
+                  .then(function (items) { stats.push({ source: srcId, label: meta ? meta.name : srcId, count: items.length, status: 'ok' }); return items; })
+                  .catch(function () { stats.push({ source: srcId, label: meta ? meta.name : srcId, count: 0, status: 'error' }); return []; });
+              };
+            });
+
+            runPool(tasks, 5).then(function (batches) {
+              var map = {};
+              batches.forEach(function (batch) {
+                batch.forEach(function (art) {
+                  if (!art || !art.pdfUrl) return;
+                  if (yFrom && art.year && art.year < yFrom) return;
+                  if (yTo && art.year && art.year > yTo) return;
+                  var key = art.doi ? ('doi:' + art.doi.toLowerCase()) : ('t:' + normTitle(art.title).slice(0, 90));
+                  if (!map[key]) {
+                    art.relevanceScore = relScore(q, art.title, art.abstract);
+                    map[key] = art;
+                  } else {
+                    var ex = map[key];
+                    if (ex.foundInSources.indexOf(art.sourceLabel) === -1) ex.foundInSources.push(art.sourceLabel);
+                    var comb = rankPdfs(ex.pdfCandidates.concat(art.pdfCandidates));
+                    ex.pdfCandidates = comb;
+                    if (comb[0]) { ex.pdfUrl = comb[0]; ex.directStreamReady = scorePdf(comb[0]) >= 60; }
+                    if (art.citationCount != null && (ex.citationCount == null || art.citationCount > ex.citationCount)) ex.citationCount = art.citationCount;
+                  }
+                });
+              });
+              var list = Object.keys(map).map(function (k) { return map[k]; });
+              var directCount = list.filter(function (a) { return a.directStreamReady; }).length;
+              var totalCite = list.reduce(function (s, a) { return s + (a.citationCount || 0); }, 0);
+              state.response = {
+                totalResults: list.length,
+                directStreamCount: directCount,
+                totalCitations: totalCite,
+                durationMs: Date.now() - tStart,
+                yearFrom: yFrom,
+                yearTo: yTo,
+                sourceStats: stats,
+                articles: list
+              };
+              state.isSearching = false;
+              render();
+              sync3DNodes();
+            }).catch(function () {
+              state.error = 'تعذر إكمال البحث حالياً. تحقق من الاتصال بالإنترنت وحاول مجدداً.';
+              state.isSearching = false;
+              render();
+            });
+          }
+
+          function runDoiExtract(overrideIn) {
+            var raw = (overrideIn != null ? overrideIn : state.doiInput).trim();
+            if (!raw) { state.doiError = 'يرجى لصق رابط المقالة أو إدخال معرف DOI أولاً.'; render(); return; }
+            state.doiInput = raw;
+            state.doiLoading = true;
+            state.doiError = null;
+            state.doiResult = null;
+            render();
+
+            var doi = cleanDoi(raw);
+            var directPdf = null;
+            if (!doi) {
+              var ax = raw.match(/arxiv\.org\/(?:abs|pdf)\/([0-9]{4}\.[0-9]{4,5}(?:v\d+)?|[a-z-]+\/[0-9]{7})/i);
+              if (ax) {
+                var aid = ax[1].replace(/\.pdf$/i, '');
+                doi = '10.48550/arXiv.' + aid.replace(/v\d+$/, '');
+                directPdf = 'https://arxiv.org/pdf/' + aid + '.pdf';
+              }
+            }
+            if (!doi) {
+              state.doiLoading = false;
+              state.doiResult = {
+                doi: null, isFreePdf: false, pdfUrl: null, article: null,
+                statusMessage: 'تعذر استخراج DOI تلقائياً من هذا الرابط. أدخل رابطاً يحتوي على DOI أو معرف DOI مثل 10.1016/j.compag.2018.02.016'
+              };
+              render();
+              return;
+            }
+
+            Promise.all([
+              fetchJson('https://api.openalex.org/works/https://doi.org/' + encodeURIComponent(doi) + '?mailto=' + encodeURIComponent(POLITE_EMAIL)).catch(function () { return null; }),
+              fetchJson('https://api.unpaywall.org/v2/' + encodeURIComponent(doi) + '?email=' + encodeURIComponent(POLITE_EMAIL)).catch(function () { return null; })
+            ]).then(function (pair) {
+              var oa = pair[0], up = pair[1];
+              var rawPdfs = [directPdf];
+              if (up && up.best_oa_location && up.best_oa_location.url_for_pdf) rawPdfs.push(up.best_oa_location.url_for_pdf);
+              if (up && Array.isArray(up.oa_locations)) up.oa_locations.forEach(function (l) { if (l && l.url_for_pdf) rawPdfs.push(l.url_for_pdf); });
+              if (oa && Array.isArray(oa.locations)) oa.locations.forEach(function (l) { if (l && l.pdf_url) rawPdfs.push(l.pdf_url); });
+              if (oa && oa.best_oa_location && oa.best_oa_location.pdf_url) rawPdfs.push(oa.best_oa_location.pdf_url);
+              if (/^10\.1371\/journal\./i.test(doi)) rawPdfs.push('https://journals.plos.org/plosone/article/file?id=' + encodeURIComponent(doi) + '&type=printable');
+              var ranked = rankPdfs(rawPdfs);
+              var pdfUrl = ranked[0] || null;
+              state.doiResult = {
+                doi: doi,
+                isFreePdf: Boolean(pdfUrl),
+                pdfUrl: pdfUrl,
+                article: {
+                  title: stripTags(oa && oa.display_name) || ('مقالة علمية (' + doi + ')'),
+                  year: (oa && oa.publication_year) || null,
+                  publishedDate: (oa && oa.publication_date) || null,
+                  citationCount: (oa && typeof oa.cited_by_count === 'number') ? oa.cited_by_count : null,
+                  venue: (oa && oa.primary_location && oa.primary_location.source && oa.primary_location.source.display_name) || null
+                },
+                statusMessage: pdfUrl
+                  ? 'تم استخراج DOI بنجاح والعثور على ملف PDF مجاني جاهز للتحميل المباشر.'
+                  : 'تم استخراج DOI بنجاح، لكن هذه المقالة غير مجانية (مدفوعة) ولا تتوفر نسخة PDF مجانية مباشرة.'
+              };
+              state.doiLoading = false;
+              render();
+            });
+          }
+
+          function getFiltered() {
+            if (!state.response) return [];
+            var term = state.within.trim().toLowerCase();
+            var list = state.response.articles.filter(function (a) {
+              if (!a.pdfUrl) return false;
+              if (state.directOnly && !a.directStreamReady) return false;
+              if (state.sourceFilter !== 'all' && a.foundInSources.indexOf(state.sourceFilter) === -1) return false;
+              if (term) {
+                var hay = (a.title + ' ' + a.authors.join(' ') + ' ' + (a.venue || '') + ' ' + (a.doi || '')).toLowerCase();
+                if (hay.indexOf(term) === -1) return false;
+              }
+              return true;
+            });
+            list.sort(function (a, b) {
+              if (state.sortMode === 'citations') return (b.citationCount || -1) - (a.citationCount || -1);
+              if (state.sortMode === 'newest') return (b.year || 0) - (a.year || 0);
+              if (state.sortMode === 'oldest') return (a.year || 9999) - (b.year || 9999);
+              return (b.relevanceScore + (b.directStreamReady ? 14 : 0)) - (a.relevanceScore + (a.directStreamReady ? 14 : 0));
+            });
+            return list;
+          }
+
+          function triggerPdfDownload(articleId, pdfUrl, title) {
+            var u = safeUrl(pdfUrl);
+            if (!u) return;
+            state.dlStates[articleId] = { status: 'loading', url: u, text: 'جاري تحميل ملف PDF مباشرة...' };
+            render();
+
+            var fname = (String(title || 'paper').replace(/[^a-zA-Z0-9\u0600-\u06FF._ -]/g, '').trim().slice(0, 70) || 'research-paper') + '.pdf';
+            // Attempt direct CORS blob download first; if host doesn't expose CORS, open direct PDF immediately
+            fetch(u)
+              .then(function (r) {
+                if (!r.ok) throw new Error('blocked');
+                return r.blob();
+              })
+              .then(function (blob) {
+                if (blob.size < 1024) throw new Error('empty');
+                var bUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+                var a = document.createElement('a');
+                a.href = bUrl;
+                a.download = fname;
+                a.rel = 'noopener noreferrer';
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                state.dlStates[articleId] = { status: 'ok', url: bUrl, fname: fname, text: 'تم تحميل ملف PDF مباشرة (' + (blob.size / 1048576).toFixed(2) + ' MB).' };
+                render();
+              })
+              .catch(function () {
+                var a = document.createElement('a');
+                a.href = u;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.download = fname;
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                state.dlStates[articleId] = { status: 'direct', url: u, text: 'تم فتح رابط PDF المباشر للتحميل — اضغط الزر أدناه لإعادة التحميل.' };
+                render();
+              });
+          }
+
+          // ===================================================================
+          // Interactive 3D Canvas Astrolabe & Research Constellation
+          // (Zero external script failures; smooth 60fps 3D projection + drag orbit + node click!)
+          // ===================================================================
+          var orbState = { rotY: 0.4, rotX: 0.32, zoom: 1.0, paused: false, dragging: false, lastX: 0, lastY: 0, nodes: [], hovered: null };
+          var canvasEl = null;
+
+          function sync3DNodes() {
+            var list = getFiltered().slice(0, 140);
+            var count = list.length || 42;
+            var nodes = [];
+            var curYear = new Date().getFullYear();
+            var golden = Math.PI * (3 - Math.sqrt(5));
+            for (var i = 0; i < count; i++) {
+              var art = list[i] || null;
+              var yN = 1 - (i / Math.max(1, count - 1)) * 2;
+              var phi = Math.acos(Math.max(-0.88, Math.min(0.88, yN)));
+              var theta = golden * i;
+              var rad = art ? (115 + (Math.min(25, Math.max(0, curYear - (art.year || curYear - 8))) / 25) * 85) : (125 + (i % 5) * 16);
+              var size = art ? Math.min(7.5, 3.2 + Math.log10((art.citationCount || 0) + 1) * 1.1) : 3.2;
+              nodes.push({ rad: rad, phi: phi, theta: theta, speed: 0.22 + (110 / rad) * 0.2, size: size, art: art, sx: 0, sy: 0, sz: 0 });
+            }
+            orbState.nodes = nodes;
+          }
+
+          function init3DCanvas() {
+            var c = document.getElementById('madar-3d-canvas');
+            if (!c || c === canvasEl) return;
+            canvasEl = c;
+            var ctx = c.getContext('2d');
+            if (!ctx) return;
+
+            c.addEventListener('pointerdown', function (e) {
+              orbState.dragging = true;
+              orbState.lastX = e.clientX;
+              orbState.lastY = e.clientY;
+            });
+            window.addEventListener('pointerup', function () { orbState.dragging = false; });
+            c.addEventListener('pointermove', function (e) {
+              var rect = c.getBoundingClientRect();
+              var mx = e.clientX - rect.left;
+              var my = e.clientY - rect.top;
+              if (orbState.dragging) {
+                orbState.rotY += (e.clientX - orbState.lastX) * 0.008;
+                orbState.rotX = Math.max(-1.1, Math.min(1.1, orbState.rotX + (e.clientY - orbState.lastY) * 0.008));
+                orbState.lastX = e.clientX;
+                orbState.lastY = e.clientY;
+              }
+              var best = null, bestD = 14;
+              for (var i = 0; i < orbState.nodes.length; i++) {
+                var n = orbState.nodes[i];
+                if (!n.art) continue;
+                var d = Math.hypot(mx - n.sx, my - n.sy);
+                if (d < bestD) { bestD = d; best = n.art; }
+              }
+              if (best !== orbState.hovered) {
+                orbState.hovered = best;
+                c.style.cursor = best ? 'pointer' : (orbState.dragging ? 'grabbing' : 'grab');
+                var hc = document.getElementById('madar-3d-hover');
+                if (hc) {
+                  if (best) {
+                    hc.style.display = 'block';
+                    hc.innerHTML = '<div style="font-size:12px;font-weight:700;color:#F8FAFC;line-height:1.45">' + esc(best.title) + '</div>' +
+                      '<div class="m-mono" style="margin-top:6px;font-size:11px;color:#94A3B8">' + esc(best.year || '—') + ' · ' + esc(best.sourceLabel) + ' · استشهادات: ' + esc(best.citationCount || 0) + '</div>';
+                  } else {
+                    hc.style.display = 'none';
+                  }
+                }
+              }
+            });
+            c.addEventListener('click', function () {
+              if (orbState.hovered) {
+                state.selectedId = orbState.hovered.id;
+                render();
+                var el = document.getElementById('article-' + orbState.hovered.id);
+                if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }
+            });
+
+            var t0 = performance.now();
+            function project(x, y, z, cx, cy) {
+              var cosY = Math.cos(orbState.rotY), sinY = Math.sin(orbState.rotY);
+              var x1 = x * cosY - z * sinY;
+              var z1 = x * sinY + z * cosY;
+              var cosX = Math.cos(orbState.rotX), sinX = Math.sin(orbState.rotX);
+              var y2 = y * cosX - z1 * sinX;
+              var z2 = y * sinX + z1 * cosX;
+              var fov = 460 * orbState.zoom;
+              var scale = fov / (fov + z2 + 240);
+              return { x: cx + x1 * scale, y: cy + y2 * scale, z: z2, s: scale };
+            }
+
+            function drawRing(radius, tiltX, tiltZ, color, cx, cy, dash) {
+              ctx.beginPath();
+              ctx.strokeStyle = color;
+              ctx.lineWidth = 1.25;
+              if (dash) ctx.setLineDash([4, 5]); else ctx.setLineDash([]);
+              for (var i = 0; i <= 72; i++) {
+                var a = (i / 72) * Math.PI * 2;
+                var rx = Math.cos(a) * radius;
+                var ry = Math.sin(a) * radius * Math.sin(tiltX);
+                var rz = Math.sin(a) * radius * Math.cos(tiltX);
+                var rx2 = rx * Math.cos(tiltZ) - ry * Math.sin(tiltZ);
+                var ry2 = rx * Math.sin(tiltZ) + ry * Math.cos(tiltZ);
+                var p = project(rx2, ry2, rz, cx, cy);
+                if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+              }
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+
+            function frame(now) {
+              if (!document.body.contains(c)) return;
+              var dt = Math.min(0.05, (now - t0) / 1000);
+              t0 = now;
+              var dpr = Math.min(window.devicePixelRatio || 1, 2);
+              var w = c.clientWidth || 460, h = c.clientHeight || 360;
+              if (c.width !== Math.floor(w * dpr) || c.height !== Math.floor(h * dpr)) {
+                c.width = Math.floor(w * dpr);
+                c.height = Math.floor(h * dpr);
+              }
+              ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+              ctx.fillStyle = '#070A12';
+              ctx.fillRect(0, 0, w, h);
+
+              if (!orbState.paused && !orbState.dragging) {
+                orbState.rotY += dt * (state.isSearching ? 1.15 : 0.24);
+              }
+              var cx = w / 2, cy = h / 2;
+
+              // Glowing core halo
+              var grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 92);
+              grad.addColorStop(0, 'rgba(6,182,212,0.34)');
+              grad.addColorStop(0.55, 'rgba(8,51,68,0.12)');
+              grad.addColorStop(1, 'rgba(7,10,18,0)');
+              ctx.fillStyle = grad;
+              ctx.beginPath(); ctx.arc(cx, cy, 92, 0, Math.PI * 2); ctx.fill();
+
+              // 3D Astrolabe Gimbal Rings
+              drawRing(152, 0.05, 0, 'rgba(56,189,248,0.28)', cx, cy, true);
+              drawRing(126, 0.78, 0.35, 'rgba(245,158,11,0.48)', cx, cy, false);
+              drawRing(94, -0.72, -0.4, 'rgba(6,182,212,0.55)', cx, cy, false);
+
+              // Faceted Core Wireframe Octahedron
+              var v = [[0,42,0],[0,-42,0],[42,0,0],[-42,0,0],[0,0,42],[0,0,-42]].map(function (pt) { return project(pt[0], pt[1], pt[2], cx, cy); });
+              var edges = [[0,2],[0,3],[0,4],[0,5],[1,2],[1,3],[1,4],[1,5],[2,4],[4,3],[3,5],[5,2]];
+              ctx.strokeStyle = 'rgba(56,189,248,0.68)';
+              ctx.lineWidth = 1.2;
+              ctx.beginPath();
+              edges.forEach(function (e) { ctx.moveTo(v[e[0]].x, v[e[0]].y); ctx.lineTo(v[e[1]].x, v[e[1]].y); });
+              ctx.stroke();
+
+              // Project & Depth-sort Research Nodes
+              var tSec = now * 0.001;
+              var projected = orbState.nodes.map(function (n, idx) {
+                var ang = n.theta + (orbState.paused ? 0 : tSec * n.speed * (state.isSearching ? 2.6 : 0.45));
+                var x = n.rad * Math.sin(n.phi) * Math.cos(ang);
+                var y = n.rad * Math.cos(n.phi) * 0.72;
+                var z = n.rad * Math.sin(n.phi) * Math.sin(ang);
+                var p = project(x, y, z, cx, cy);
+                n.sx = p.x; n.sy = p.y; n.sz = p.z;
+                return { n: n, p: p, idx: idx };
+              });
+              projected.sort(function (a, b) { return b.p.z - a.p.z; });
+
+              projected.forEach(function (item) {
+                var n = item.n, p = item.p;
+                if (item.idx < 36) {
+                  ctx.strokeStyle = 'rgba(30,58,95,0.34)';
+                  ctx.lineWidth = 0.8;
+                  ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(p.x, p.y); ctx.stroke();
+                }
+                var isSel = n.art && n.art.id === state.selectedId;
+                var isDirect = n.art ? n.art.directStreamReady : (item.idx % 3 !== 0);
+                ctx.fillStyle = isSel ? '#34D399' : (isDirect ? '#22D3EE' : '#F59E0B');
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, Math.max(2, n.size * p.s * (isSel ? 1.45 : 1)), 0, Math.PI * 2);
+                ctx.fill();
+              });
+
+              requestAnimationFrame(frame);
+            }
+            requestAnimationFrame(frame);
+          }
+
+          function renderArticleCard(art, idx, savedSet) {
+            var isSaved = savedSet[art.id];
+            var isSel = state.selectedId === art.id;
+            var dl = state.dlStates[art.id];
+            var absOpen = state.expandedAbs[art.id];
+            var safeLink = safeUrl(art.url);
+            var html = '<article id="article-' + esc(art.id) + '" class="m-card' + (isSel ? ' selected' : '') + '">';
+            html += '<div class="m-card-row"><div style="flex:1;min-width:0">';
+            html += '<div class="m-meta">' +
+              '<span class="m-mono" style="color:#64748B">' + String(idx + 1).padStart(2, '0') + '</span><span>·</span>' +
+              '<span style="color:#22D3EE;font-weight:600">' + esc(art.foundInSources.join(' / ')) + '</span><span>·</span>' +
+              '<span class="m-mono" style="color:#CBD5E1">تاريخ النشر: ' + esc(art.publishedDate || art.year || 'غير محدد') + '</span><span>·</span>' +
+              '<span class="m-mono" style="color:#CBD5E1">الاستشهادات: ' + esc(art.citationCount != null ? art.citationCount.toLocaleString('en-US') : '—') + '</span><span>·</span>' +
+              '<span style="color:' + (art.directStreamReady ? '#34D399' : '#67E8F9') + ';font-weight:600">' + (art.directStreamReady ? 'مجانية · تحميل PDF مباشر' : 'مجانية · PDF مفتوح') + '</span>' +
+              '</div>';
+            html += '<h3 class="m-title">' + (safeLink ? '<a href="' + esc(safeLink) + '" target="_blank" rel="noopener noreferrer">' + esc(art.title) + '</a>' : esc(art.title)) + '</h3>';
+            if (art.authors.length || art.venue) {
+              html += '<div style="font-size:12px;color:#94A3B8;margin-top:4px">' +
+                (art.authors.length ? '<span style="color:#CBD5E1">' + esc(art.authors.slice(0, 4).join('، ')) + '</span>' : '') +
+                (art.authors.length && art.venue ? ' / ' : '') +
+                (art.venue ? '<span>' + esc(art.venue) + '</span>' : '') + '</div>';
+            }
+            html += '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:12px;font-size:12px">';
+            if (art.doi) {
+              html += '<span class="m-mono" style="color:#94A3B8">DOI: <span dir="ltr" style="color:#E2E8F0">' + esc(art.doi) + '</span> ' +
+                '<button type="button" data-copy-doi="' + esc(art.doi) + '" class="m-btn-ghost" style="padding:2px 8px;margin-right:4px">نسخ</button></span>';
+            }
+            if (safeLink) {
+              html += '<a href="' + esc(safeLink) + '" target="_blank" rel="noopener noreferrer" style="color:#22D3EE;text-decoration:underline">رابط المقالة ↗</a>';
+            }
+            if (art.abstract) {
+              html += '<button type="button" data-toggle-abs="' + esc(art.id) + '" class="m-btn-ghost" style="padding:3px 9px">' + (absOpen ? 'إخفاء الملخص' : 'عرض الملخص') + '</button>';
+            }
+            html += '</div>';
+            if (absOpen && art.abstract) {
+              html += '<p style="margin:12px 0 0;padding-top:12px;border-top:1px solid #1E293B;font-size:13px;color:#CBD5E1;line-height:1.7">' + esc(art.abstract) + '</p>';
+            }
+            html += '</div>';
+
+            html += '<div class="m-actions">';
+            html += '<button type="button" class="m-btn-primary" data-dl-id="' + esc(art.id) + '">' + (dl && dl.status === 'loading' ? 'جاري التحميل...' : 'تحميل PDF مباشرة') + '</button>';
+            html += '<button type="button" class="m-btn-ghost' + (isSaved ? ' active' : '') + '" data-save-id="' + esc(art.id) + '">' + (isSaved ? 'محفوظة ✓' : 'حفظ') + '</button>';
+            html += '</div></div>';
+
+            if (dl) {
+              html += '<div class="m-notice" style="color:' + (dl.status === 'ok' ? '#34D399' : '#67E8F9') + '">';
+              html += '<span>' + esc(dl.text) + '</span>';
+              if (dl.url) {
+                html += '<a href="' + esc(dl.url) + '"' + (dl.fname ? ' download="' + esc(dl.fname) + '"' : ' target="_blank" rel="noopener noreferrer"') + ' class="m-btn-emerald">فتح / حفظ ملف PDF</a>';
+              }
+              html += '</div>';
+            }
+            html += '</article>';
+            return html;
+          }
+
+          function render() {
+            var root = document.getElementById('root');
+            if (!root) return;
+            var filtered = getFiltered();
+            var displayed = filtered.slice(0, state.visibleCount);
+            var savedSet = {};
+            state.saved.forEach(function (s) { savedSet[s.id] = true; });
+
+            var html = '';
+            // 3-Zone Top Bar
+            html += '<header class="m-header"><div class="m-container m-header-inner">' +
+              '<a href="#top" class="m-brand m-display">مدار البحث</a>' +
+              '<nav class="m-nav">' +
+                '<a href="#workspace" data-set-mode="deep-search">البحث العميق</a>' +
+                '<a href="#workspace" data-set-mode="doi-extractor">استخراج DOI</a>' +
+                '<a href="#sources">المصادر العلمية (' + SOURCES.length + ')</a>' +
+                '<a href="#saved">المكتبة المحفوظة (' + state.saved.length + ')</a>' +
+              '</nav>' +
+              '<button type="button" class="m-btn-primary" id="btn-new-search">بحث علمي جديد</button>' +
+            '</div></header>';
+
+            html += '<main id="top" class="m-container">';
+            // Hero Split
+            html += '<section id="workspace" class="m-hero">';
+            html += '<div class="m-panel">';
+            html += '<h1 class="m-h1">بحث علمي عميق في ' + SOURCES.length + ' مصدراً للأبحاث المجانية وتحميل PDF مباشرة</h1>';
+            html += '<p class="m-sub">يُظهر النظام فقط المقالات المجانية القابلة للتحميل كملف PDF من Google Scholar وScienceDirect وIEEE Xplore وPubMed وSpringerLink وScopus وWeb of Science وWiley وarXiv وDOAJ وERIC وغيرها — مع استبعاد المقالات المدفوعة تلقائياً.</p>';
+
+            // Segmented Switcher
+            html += '<div class="m-seg">' +
+              '<button type="button" data-set-mode="deep-search" class="' + (state.mode === 'deep-search' ? 'active' : '') + '">بحث شامل (مقالات مجانية PDF فقط)</button>' +
+              '<button type="button" data-set-mode="doi-extractor" class="' + (state.mode === 'doi-extractor' ? 'active' : '') + '">جلب DOI وتحميل PDF من رابط</button>' +
+            '</div>';
+
+            if (state.mode === 'deep-search') {
+              html += '<form id="search-form" style="margin-top:20px">';
+              html += '<label for="q-input" style="font-size:13px;font-weight:600;color:#E2E8F0;display:block">عنوان البحث أو موضوع الدراسة</label>';
+              html += '<div class="m-field-row">' +
+                '<input id="q-input" class="m-input" type="text" value="' + esc(state.query) + '" placeholder="مثال: Deep learning for medical image segmentation..." />' +
+                '<button type="submit" class="m-btn-primary" ' + (state.isSearching ? 'disabled' : '') + '>' + (state.isSearching ? 'جاري البحث العميق...' : 'بحث عميق') + '</button>' +
+              '</div>';
+
+              html += '<div class="m-chips"><span style="font-size:12px;color:#94A3B8;align-self:center">جرّب موضوعاً:</span>';
+              ['Deep learning for medical image segmentation', 'Large language models in scientific discovery', 'Renewable energy microgrid optimization', 'Artificial intelligence in education'].forEach(function (ex) {
+                html += '<button type="button" class="m-btn-ghost" data-example-q="' + esc(ex) + '">' + esc(ex) + '</button>';
+              });
+              html += '</div>';
+
+              html += '<hr class="m-divider" />';
+              html += '<div class="m-year-grid">';
+              html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+                '<div><label style="font-size:12px;color:#94A3B8;display:block;margin-bottom:6px">من سنة</label><input id="y-from" type="number" class="m-input m-input-sm m-mono" value="' + esc(state.yearFrom) + '" placeholder="2018" /></div>' +
+                '<div><label style="font-size:12px;color:#94A3B8;display:block;margin-bottom:6px">إلى سنة</label><input id="y-to" type="number" class="m-input m-input-sm m-mono" value="' + esc(state.yearTo) + '" placeholder="2026" /></div>' +
+              '</div>';
+              html += '<div class="m-chips" style="margin-top:0">';
+              [{ l: 'كل السنوات', f: '', t: '' }, { l: '2022–2026', f: '2022', t: '2026' }, { l: '2020–2026', f: '2020', t: '2026' }, { l: '2015–2026', f: '2015', t: '2026' }].forEach(function (pr) {
+                var act = state.yearFrom === pr.f && state.yearTo === pr.t;
+                html += '<button type="button" class="m-btn-ghost m-mono' + (act ? ' active' : '') + '" data-yr-from="' + pr.f + '" data-yr-to="' + pr.t + '">' + pr.l + '</button>';
+              });
+              html += '</div></div>';
+
+              html += '<hr class="m-divider" />';
+              html += '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">' +
+                '<span style="color:#CBD5E1;font-weight:600">مصادر البحث المختارة (' + state.selectedSources.length + ' من ' + SOURCES.length + ')</span>' +
+                '<button type="button" id="btn-all-src" style="background:none;border:none;color:#22D3EE;cursor:pointer;font-size:12px">تحديد الكل</button>' +
+              '</div>';
+              html += '<div class="m-chips m-sources-box">';
+              SOURCES.forEach(function (src) {
+                var act = state.selectedSources.indexOf(src.id) !== -1;
+                html += '<button type="button" class="m-btn-ghost' + (act ? ' active' : '') + '" data-toggle-src="' + src.id + '">' + esc(src.name) + '</button>';
+              });
+              html += '</div>';
+              if (state.error) html += '<div class="m-err">' + esc(state.error) + '</div>';
+              html += '</form>';
+            } else {
+              html += '<form id="doi-form" style="margin-top:20px">';
+              html += '<label for="doi-input" style="font-size:13px;font-weight:600;color:#E2E8F0;display:block">أدخل رابط المقالة العلمية أو معرف DOI مباشرة</label>';
+              html += '<div class="m-field-row">' +
+                '<input id="doi-input" dir="ltr" class="m-input" type="text" value="' + esc(state.doiInput) + '" placeholder="https://arxiv.org/abs/1706.03762 أو 10.1016/..." />' +
+                '<button type="submit" class="m-btn-primary" ' + (state.doiLoading ? 'disabled' : '') + '>' + (state.doiLoading ? 'جاري الجلب...' : 'استخراج DOI وفحص PDF') + '</button>' +
+              '</div>';
+              html += '<div class="m-chips"><span style="font-size:12px;color:#94A3B8;align-self:center">أمثلة سريعة:</span>' +
+                '<button type="button" class="m-btn-ghost" data-doi-sample="https://arxiv.org/abs/1706.03762">ورقة arXiv مفتوحة</button>' +
+                '<button type="button" class="m-btn-ghost" data-doi-sample="10.1371/journal.pone.0245836">مقالة PLOS مجانية</button>' +
+                '<button type="button" class="m-btn-ghost" data-doi-sample="10.1016/j.compag.2018.02.016">مقالة Elsevier مفتوحة</button>' +
+              '</div>';
+              if (state.doiError) html += '<div class="m-err">' + esc(state.doiError) + '</div>';
+              if (state.doiResult) {
+                var r = state.doiResult;
+                html += '<div class="m-panel" style="margin-top:16px;background:#0B1120">';
+                html += '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding-bottom:14px;border-bottom:1px solid #1E293B">';
+                html += '<div><div style="font-size:12px;color:#94A3B8">معرف المقالة (DOI)</div><div class="m-mono" dir="ltr" style="color:#67E8F9;font-weight:700;margin-top:4px">' + esc(r.doi || 'غير متوفر') + '</div></div>';
+                var safeDoiPdf = safeUrl(r.pdfUrl);
+                if (r.isFreePdf && safeDoiPdf) {
+                  html += '<a href="' + esc(safeDoiPdf) + '" target="_blank" rel="noopener noreferrer" download class="m-btn-emerald">تحميل ملف PDF مباشرة</a>';
+                } else {
+                  html += '<span style="color:#FBBF24;font-size:12px;font-weight:600">هذه المقالة غير مجانية (مدفوعة)</span>';
+                }
+                html += '</div>';
+                if (r.article) {
+                  html += '<h4 style="margin:14px 0 6px;font-size:16px;color:#F8FAFC">' + esc(r.article.title) + '</h4>';
+                  html += '<div class="m-mono" style="font-size:12px;color:#94A3B8">النشر: ' + esc(r.article.publishedDate || r.article.year || '—') + ' · الاستشهادات: ' + esc(r.article.citationCount != null ? r.article.citationCount : '—') + (r.article.venue ? ' · ' + esc(r.article.venue) : '') + '</div>';
+                }
+                html += '<p style="margin:12px 0 0;font-size:12px;color:' + (r.isFreePdf ? '#34D399' : '#FCD34D') + '">' + esc(r.statusMessage) + '</p>';
+                html += '</div>';
+              }
+              html += '</form>';
+            }
+            html += '</div>';
+
+            // 3D Stage Column
+            var dCount = filtered.filter(function (a) { return a.directStreamReady; }).length;
+            html += '<div class="m-stage3d">' +
+              '<div class="m-stage-bar"><span style="color:#E2E8F0;font-weight:600">خريطة الأبحاث ثلاثية الأبعاد</span>' +
+              '<span class="m-mono">تحميل فوري (' + (filtered.length ? dCount : '—') + ') · PDF مفتوح (' + (filtered.length ? (filtered.length - dCount) : '—') + ')</span></div>' +
+              '<div class="m-canvas-wrap">' +
+                '<canvas id="madar-3d-canvas"></canvas>' +
+                '<div id="madar-3d-hover" class="m-hover-card" style="display:none"></div>' +
+                '<div class="m-dock">' +
+                  '<button type="button" id="orb-pause">' + (orbState.paused ? 'تشغيل' : 'إيقاف') + '</button>' +
+                  '<button type="button" id="orb-reset">إعادة ضبط</button>' +
+                '</div>' +
+              '</div></div>';
+            html += '</section>';
+
+            // KPI Strip
+            if (state.response) {
+              var sr = state.response;
+              html += '<section class="m-kpi">' +
+                '<div class="m-kpi-cell"><div style="font-size:12px;color:#94A3B8">مقالات مجانية (PDF) فريدة</div><div class="m-kpi-val m-mono" style="color:#22D3EE">' + sr.totalResults.toLocaleString('en-US') + '</div><div class="m-mono" style="font-size:11px;color:#64748B">خلال ' + (sr.durationMs / 1000).toFixed(2) + ' ثانية · 0 مدفوعة</div></div>' +
+                '<div class="m-kpi-cell"><div style="font-size:12px;color:#94A3B8">تحميل مباشر فوري</div><div class="m-kpi-val m-mono" style="color:#34D399">' + sr.directStreamCount.toLocaleString('en-US') + '</div><div style="font-size:11px;color:#64748B">arXiv · HAL · ERIC · مستودعات مفتوحة</div></div>' +
+                '<div class="m-kpi-cell"><div style="font-size:12px;color:#94A3B8">مصادر بحث استجابت</div><div class="m-kpi-val m-mono">' + sr.sourceStats.filter(function (s) { return s.count > 0; }).length + ' / ' + sr.sourceStats.length + '</div><div style="font-size:11px;color:#64748B">مع إزالة التكرار تلقائياً</div></div>' +
+                '<div class="m-kpi-cell"><div style="font-size:12px;color:#94A3B8">مجموع الاستشهادات</div><div class="m-kpi-val m-mono">' + sr.totalCitations.toLocaleString('en-US') + '</div><div class="m-mono" style="font-size:11px;color:#64748B">' + (sr.yearFrom || sr.yearTo ? ((sr.yearFrom || '…') + ' – ' + (sr.yearTo || '…')) : 'جميع السنوات') + '</div></div>' +
+              '</section>';
+            }
+
+            // Results Section
+            html += '<section style="padding-bottom:40px">';
+            if (state.isSearching) {
+              html += '<div class="m-empty"><div style="font-size:16px;font-weight:700;color:#22D3EE">جاري البحث العميق عن المقالات المجانية عبر ' + state.selectedSources.length + ' مصدراً علمياً...</div><p style="margin-top:8px;font-size:12px">يتم استبعاد المقالات المدفوعة تلقائياً وترتيب روابط PDF المباشرة في الصدارة.</p></div>';
+            } else if (state.response) {
+              html += '<div class="m-toolbar">';
+              html += '<div class="m-chips" style="margin-top:0"><span style="font-size:12px;color:#94A3B8;align-self:center">تصفية المصدر:</span>' +
+                '<button type="button" class="m-btn-ghost' + (state.sourceFilter === 'all' ? ' active' : '') + '" data-src-filter="all">الكل (' + state.response.totalResults + ')</button>';
+              state.response.sourceStats.filter(function (s) { return s.count > 0; }).forEach(function (st) {
+                html += '<button type="button" class="m-btn-ghost m-mono' + (state.sourceFilter === st.label ? ' active' : '') + '" data-src-filter="' + esc(st.label) + '">' + esc(st.label) + ' (' + st.count + ')</button>';
+              });
+              html += '</div>';
+
+              html += '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-top:12px;border-top:1px solid #1E293B">';
+              html += '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">' +
+                '<button type="button" id="btn-direct-only" class="m-btn-ghost' + (state.directOnly ? ' active' : '') + '">تحميل مباشر فوري فقط (' + state.response.directStreamCount + ')</button>' +
+                '<input id="within-input" class="m-input m-input-sm" style="width:210px" type="text" value="' + esc(state.within) + '" placeholder="تصفية داخل النتائج..." />' +
+              '</div>';
+              html += '<select id="sort-select" class="m-input m-input-sm" style="width:auto">' +
+                '<option value="relevance"' + (state.sortMode === 'relevance' ? ' selected' : '') + '>الأكثر ارتباطاً وسرعة تحميل</option>' +
+                '<option value="citations"' + (state.sortMode === 'citations' ? ' selected' : '') + '>الأكثر استشهاداً</option>' +
+                '<option value="newest"' + (state.sortMode === 'newest' ? ' selected' : '') + '>الأحدث نشراً</option>' +
+                '<option value="oldest"' + (state.sortMode === 'oldest' ? ' selected' : '') + '>الأقدم نشراً</option>' +
+              '</select></div></div>';
+
+              html += '<div class="m-mono" style="font-size:12px;color:#94A3B8;margin-bottom:12px">عرض ' + displayed.length + ' من أصل ' + filtered.length + ' مقالة مجانية متوفرة بصيغة PDF</div>';
+              if (displayed.length) {
+                displayed.forEach(function (art, i) { html += renderArticleCard(art, i, savedSet); });
+                if (state.visibleCount < filtered.length) {
+                  html += '<div style="text-align:center;margin-top:18px"><button type="button" id="btn-load-more" class="m-btn-ghost" style="padding:10px 24px;color:#67E8F9">عرض المزيد (' + (filtered.length - state.visibleCount) + ' مقالة مجانية متبقية)</button></div>';
+                }
+              } else {
+                html += '<div class="m-empty">لم يتم العثور على مقالات مجانية تطابق التصفية الحالية.</div>';
+              }
+            }
+            html += '</section>';
+
+            // Sources Overview Grid
+            html += '<section id="sources" class="m-section">' +
+              '<div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px">' +
+                '<div><h2 style="margin:0;font-size:22px">محركات البحث والمستودعات العلمية المتصلة (' + SOURCES.length + ')</h2>' +
+                '<p style="margin:6px 0 0;font-size:13px;color:#94A3B8">يستعلم النظام عن جميع هذه القواعد والمستودعات لجلب المقالات المجانية القابلة للتحميل بصيغة PDF.</p></div>' +
+                '<button type="button" id="btn-all-src-2" class="m-btn-ghost" style="color:#67E8F9">تفعيل جميع المصادر</button>' +
+              '</div><div class="m-grid-sources">';
+            SOURCES.forEach(function (src) {
+              var act = state.selectedSources.indexOf(src.id) !== -1;
+              html += '<button type="button" class="m-src-card' + (act ? ' active' : '') + '" data-toggle-src="' + src.id + '">' +
+                '<div><div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px"><span>' + esc(src.name) + '</span><span style="color:' + (act ? '#22D3EE' : '#475569') + '">' + (act ? '✓' : '○') + '</span></div>' +
+                '<div style="font-size:12px;color:#94A3B8;margin-top:2px">' + esc(src.ar) + '</div>' +
+                '<div style="font-size:12px;color:#94A3B8;margin-top:8px">' + esc(src.spec) + '</div></div>' +
+                '<div class="m-mono" dir="ltr" style="font-size:11px;color:#64748B;border-top:1px solid #1E293B;padding-top:8px">' + esc(src.domain) + '</div></button>';
+            });
+            html += '</div></section>';
+
+            // Saved Library
+            html += '<section id="saved" class="m-section">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px">' +
+                '<h2 style="margin:0;font-size:22px">المكتبة المحفوظة (' + state.saved.length + ')</h2>' +
+                (state.saved.length ? '<button type="button" id="btn-clear-saved" class="m-btn-ghost" style="color:#FDA4AF;border-color:rgba(244,63,94,.4)">مسح القائمة</button>' : '') +
+              '</div>';
+            if (state.saved.length) {
+              state.saved.forEach(function (art, i) { html += renderArticleCard(art, i, savedSet); });
+            } else {
+              html += '<div class="m-empty">لا توجد مقالات محفوظة بعد. اضغط على زر «حفظ» بجانب أي مقالة لإضافتها هنا.</div>';
+            }
+            html += '</section></main>';
+
+            html += '<footer class="m-footer"><div class="m-container" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px">' +
+              '<span>مدار البحث — محرك البحث العلمي العميق في ' + SOURCES.length + ' مصدراً أكاديمياً عالمياً.</span>' +
+              '<span>جميع المقالات المعروضة مجانية ومتوفرة بصيغة PDF</span></div></footer>';
+
+            root.innerHTML = html;
+            bindEvents(filtered);
+            init3DCanvas();
+          }
+
+          function bindEvents(filtered) {
+            var qIn = document.getElementById('q-input');
+            if (qIn) qIn.addEventListener('input', function (e) { state.query = e.target.value; });
+            var yf = document.getElementById('y-from');
+            if (yf) yf.addEventListener('input', function (e) { state.yearFrom = e.target.value; });
+            var yt = document.getElementById('y-to');
+            if (yt) yt.addEventListener('input', function (e) { state.yearTo = e.target.value; });
+            var sf = document.getElementById('search-form');
+            if (sf) sf.addEventListener('submit', function (e) { e.preventDefault(); runDeepSearch(); });
+
+            var doiIn = document.getElementById('doi-input');
+            if (doiIn) doiIn.addEventListener('input', function (e) { state.doiInput = e.target.value; });
+            var df = document.getElementById('doi-form');
+            if (df) df.addEventListener('submit', function (e) { e.preventDefault(); runDoiExtract(); });
+
+            var bNew = document.getElementById('btn-new-search');
+            if (bNew) bNew.addEventListener('click', function () {
+              state.mode = 'deep-search';
+              render();
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              var inp = document.getElementById('q-input');
+              if (inp) inp.focus();
+            });
+
+            ['btn-all-src', 'btn-all-src-2'].forEach(function (id) {
+              var el = document.getElementById(id);
+              if (el) el.addEventListener('click', function () { state.selectedSources = SOURCES.map(function (s) { return s.id; }); render(); });
+            });
+
+            var pBtn = document.getElementById('orb-pause');
+            if (pBtn) pBtn.addEventListener('click', function () { orbState.paused = !orbState.paused; pBtn.textContent = orbState.paused ? 'تشغيل' : 'إيقاف'; });
+            var rBtn = document.getElementById('orb-reset');
+            if (rBtn) rBtn.addEventListener('click', function () { orbState.rotY = 0.4; orbState.rotX = 0.32; orbState.zoom = 1.0; });
+
+            var dOnly = document.getElementById('btn-direct-only');
+            if (dOnly) dOnly.addEventListener('click', function () { state.directOnly = !state.directOnly; render(); sync3DNodes(); });
+            var wIn = document.getElementById('within-input');
+            if (wIn) wIn.addEventListener('input', function (e) {
+              var pos = e.target.selectionStart;
+              state.within = e.target.value;
+              render();
+              var nextW = document.getElementById('within-input');
+              if (nextW) {
+                nextW.focus();
+                try { nextW.setSelectionRange(pos, pos); } catch (_) {}
+              }
+            });
+            var sSel = document.getElementById('sort-select');
+            if (sSel) sSel.addEventListener('change', function (e) { state.sortMode = e.target.value; render(); });
+            var lMore = document.getElementById('btn-load-more');
+            if (lMore) lMore.addEventListener('click', function () { state.visibleCount += 25; render(); });
+            var cSaved = document.getElementById('btn-clear-saved');
+            if (cSaved) cSaved.addEventListener('click', function () { state.saved = []; saveToStorage(); render(); });
+
+            document.querySelectorAll('[data-set-mode]').forEach(function (el) {
+              el.addEventListener('click', function () { state.mode = el.getAttribute('data-set-mode'); render(); });
+            });
+            document.querySelectorAll('[data-example-q]').forEach(function (el) {
+              el.addEventListener('click', function () { runDeepSearch(el.getAttribute('data-example-q')); });
+            });
+            document.querySelectorAll('[data-doi-sample]').forEach(function (el) {
+              el.addEventListener('click', function () { runDoiExtract(el.getAttribute('data-doi-sample')); });
+            });
+            document.querySelectorAll('[data-yr-from]').forEach(function (el) {
+              el.addEventListener('click', function () {
+                state.yearFrom = el.getAttribute('data-yr-from') || '';
+                state.yearTo = el.getAttribute('data-yr-to') || '';
+                render();
+              });
+            });
+            document.querySelectorAll('[data-toggle-src]').forEach(function (el) {
+              el.addEventListener('click', function () {
+                var id = el.getAttribute('data-toggle-src');
+                var idx = state.selectedSources.indexOf(id);
+                if (idx !== -1) { if (state.selectedSources.length > 1) state.selectedSources.splice(idx, 1); }
+                else state.selectedSources.push(id);
+                render();
+              });
+            });
+            document.querySelectorAll('[data-src-filter]').forEach(function (el) {
+              el.addEventListener('click', function () { state.sourceFilter = el.getAttribute('data-src-filter'); state.visibleCount = 25; render(); sync3DNodes(); });
+            });
+            document.querySelectorAll('[data-toggle-abs]').forEach(function (el) {
+              el.addEventListener('click', function () { var id = el.getAttribute('data-toggle-abs'); state.expandedAbs[id] = !state.expandedAbs[id]; render(); });
+            });
+            document.querySelectorAll('[data-copy-doi]').forEach(function (el) {
+              el.addEventListener('click', function () {
+                if (navigator.clipboard) navigator.clipboard.writeText(el.getAttribute('data-copy-doi'));
+                el.textContent = 'تم النسخ ✓';
+                setTimeout(function () { el.textContent = 'نسخ'; }, 1500);
+              });
+            });
+
+            var byId = {};
+            filtered.forEach(function (a) { byId[a.id] = a; });
+            state.saved.forEach(function (a) { byId[a.id] = a; });
+
+            document.querySelectorAll('[data-dl-id]').forEach(function (el) {
+              el.addEventListener('click', function () {
+                var art = byId[el.getAttribute('data-dl-id')];
+                if (art) triggerPdfDownload(art.id, art.pdfUrl, art.title);
+              });
+            });
+            document.querySelectorAll('[data-save-id]').forEach(function (el) {
+              el.addEventListener('click', function () {
+                var id = el.getAttribute('data-save-id');
+                var art = byId[id];
+                if (!art) return;
+                var idx = state.saved.findIndex(function (s) { return s.id === id; });
+                if (idx !== -1) state.saved.splice(idx, 1);
+                else state.saved.unshift(art);
+                saveToStorage();
+                render();
+              });
+            });
+          }
+
+          sync3DNodes();
+          render();
         }
 
         var entry = document.getElementById('vite-entry');
-        if (entry) {
-          entry.addEventListener('error', loadStaticGhPagesBundle);
-        }
-        window.setTimeout(function () {
-          if (!window.__MADAR_APP_MOUNTED__) {
-            loadStaticGhPagesBundle();
+        var rawSrc = entry ? entry.getAttribute('src') : '';
+        var isRawStaticHost =
+          rawSrc === '/src/main.tsx' &&
+          (location.hostname.endsWith('.github.io') || location.protocol === 'file:');
+
+        if (isRawStaticHost) {
+          bootStandaloneApp();
+        } else {
+          if (entry) {
+            entry.addEventListener('error', bootStandaloneApp);
           }
-        }, 1200);
+          window.setTimeout(function () {
+            if (!window.__MADAR_APP_MOUNTED__) {
+              bootStandaloneApp();
+            }
+          }, 2500);
+        }
       })();
     </script>
   </body>

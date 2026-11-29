@@ -26,39 +26,9 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
-
-          // Also sync compiled single-file JS/CSS into /gh-pages/ so root index.html
-          // works directly on GitHub Pages "Deploy from a branch (root)" without a build step.
-          const distAssetsDir = path.resolve(distDir, 'assets');
-          const ghPagesDir = path.resolve(__dirname, 'gh-pages');
-          if (fs.existsSync(distAssetsDir)) {
-            fs.mkdirSync(ghPagesDir, {recursive: true});
-            const files = fs.readdirSync(distAssetsDir);
-            const jsFile = files.find((f) => f.endsWith('.js'));
-            const cssFile = files.find((f) => f.endsWith('.css'));
-            if (jsFile) {
-              fs.copyFileSync(
-                path.join(distAssetsDir, jsFile),
-                path.join(ghPagesDir, 'app.js')
-              );
-            }
-            if (cssFile) {
-              fs.copyFileSync(
-                path.join(distAssetsDir, cssFile),
-                path.join(ghPagesDir, 'app.css')
-              );
-            }
-          }
         },
       },
     ],
-    build: {
-      rollupOptions: {
-        output: {
-          inlineDynamicImports: true,
-        },
-      },
-    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
