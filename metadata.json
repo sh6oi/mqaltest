@@ -1,0 +1,6 @@
+{
+  "name": "مدار البحث — محرك البحث العلمي العميق وتحميل PDF",
+  "description": "منصة بحث أكاديمي عميقة تستخرج المقالات العلمية من 8 محركات بحث عالمية مع استخراج DOI وتحميل ملفات PDF المفتوحة مباشرة وواجهة تفاعلية ثلاثية الأبعاد.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
